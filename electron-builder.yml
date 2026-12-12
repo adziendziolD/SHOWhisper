@@ -2,6 +2,11 @@ appId: com.showhisper.app
 productName: SHOWhisper
 
 mac:
+  extraResources:
+    - from: build/engine/bundle
+      to: engine
+  extendInfo:
+    NSMicrophoneUsageDescription: SHOWhisper uses the microphone for local voice dictation.
   icon: assets/icon.icns
   # Ad-hoc code signing ("-"): free, no Apple Developer account. Apple Silicon
   # rejects an entirely unsigned app with the hard "app is damaged" error; an
@@ -9,6 +14,8 @@ mac:
   # users can bypass via right-click → Open (or System Settings → Open Anyway).
   # Fully frictionless opening still requires a Developer ID + notarization.
   identity: "-"
+  # electron-builder also treats "-" as a certificate name substring.
+  sign: scripts/sign-mac.js
   # Hardened runtime enables library validation, which (combined with ad-hoc
   # signing) blocks our unsigned native prebuilds (onnxruntime-node, nut-js) at
   # launch. We don't notarize, so hardened runtime buys us nothing — keep it off
@@ -101,7 +108,12 @@ files:
   - "!scripts/**"
   - "!docs/**"
   - "!test/**"
+  - "!PLAN.md"
+  - "!eslint.config.js"
+  - "!tsconfig.json"
   - "!build/**"
+  - "!dist/**"
+  - "!native/**"
   # Agent/tooling worktrees are full repo copies.
   - "!.claude/**"
 

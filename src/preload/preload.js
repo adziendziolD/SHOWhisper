@@ -14,13 +14,14 @@ function t(lang, key, vars) {
 contextBridge.exposeInMainWorld('i18n', { t })
 
 contextBridge.exposeInMainWorld('whisper', {
-  onStartRecording: (cb) => ipcRenderer.on('start-recording', (_e, id) => cb(id)),
-  onStopRecording:  (cb) => ipcRenderer.on('stop-recording', cb),
-  onTranscribing:   (cb) => ipcRenderer.on('transcribing', cb),
+  onStartRecording: (cb) => ipcRenderer.on('start-recording', (_e, config) => cb(config)),
+  onStopRecording:  (cb) => ipcRenderer.on('stop-recording', (_e, cancel) => cb(cancel)),
+  onTranscribing:   (cb) => ipcRenderer.on('transcribing', () => cb()),
   onSummarizing:    (cb) => ipcRenderer.on('summarizing', (_e, mode) => cb(mode)),
-  onDone:           (cb) => ipcRenderer.on('done', cb),
+  onDone:           (cb) => ipcRenderer.on('done', (_e, result) => cb(result)),
   onModelLoading:   (cb) => ipcRenderer.on('model-loading', (_e, data) => cb(data)),
-  sendChunk:        (id, pcm, final) => ipcRenderer.send('dictation-chunk', { id, pcm, final }),
+  control:          (id, cancel) => ipcRenderer.send('recording-control', { id, cancel }),
+  sendChunk:        (id, pcm, final, preview = false) => ipcRenderer.send('dictation-chunk', { id, pcm, final, preview }),
   onLiveText:       (cb) => ipcRenderer.on('live-text', (_e, text) => cb(text)),
   recordingFailed:  (id, message) => ipcRenderer.send('recording-failed', { id, message }),
   overlayReady:     () => ipcRenderer.send('overlay-ready'),

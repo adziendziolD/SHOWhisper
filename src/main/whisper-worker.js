@@ -26,9 +26,13 @@
 // Logging goes through console.log/console.error; main pipes stdout/stderr
 // into electron-log.
 
-const path = require('path')
 const fs = require('fs')
+const path = require('path')
 const { spawn } = require('child_process')
+const { NativeWhisper, smokeEngine } = require('./native-whisper')
+const { transcribeMedia } = require('./media')
+const { DEFAULT_LLM_URI, isNativeModel } = require('../shared/models')
+const { ensureModel } = require('./model-download')
 const { applyMarkersFor } = require('../shared/postprocess')
 const { buildSystemPrompt, cleanSummary } = require('../shared/summarize')
 const { TRANSCRIPTION_LANGUAGES, languageFromCode } = require('../shared/languages')
@@ -59,15 +63,15 @@ function cancelledError() {
 
 // ── Config / state ──────────────────────────────────────────────────────────────
 
-/** @type {{ cacheDir: string, llmCacheDir: string, isDev: boolean, gpu: boolean }} */
-let cfg = { cacheDir: '', llmCacheDir: '', isDev: false, gpu: true }
+/** @type {{ cacheDir: string, llmCacheDir: string, isDev: boolean, gpu: boolean, metal: boolean, engineDir: string }} */
+let cfg = { cacheDir: '', llmCacheDir: '', isDev: false, gpu: true, metal: true, engineDir: '' }
 
 const PROVIDER = 'Xenova'
 const WHISPER_SAMPLE_RATE = 16000
 
 /** @type {any} */ let whisperPipeline = null
 /** @type {string | null} */ let loadedModel = null
-/** Device the dictation pipeline runs on ('coreml' | 'dml' | 'cpu'), reported to main */
+/** Device the dictation pipeline runs on ('metal' | 'coreml' | 'dml' | 'cpu'), reported to main */
 let loadedDevice = 'cpu'
 
 // Serializes everything that touches the shared dictation pipeline: model
@@ -89,7 +93,7 @@ function enqueue(fn) {
 }
 
 // The one running (or decoding) file-transcription job; 'cancel-file' aborts it.
-/** @type {{ id: number, cancelled: boolean, stopper: any, ffmpeg: import('child_process').ChildProcess | null } | null} */
+/** @type {{ id: number, cancelled: boolean, controller: AbortController, stopper: any, ffmpeg: import('child_process').ChildProcess | null } | null} */
 let activeFileJob = null
 
 // ── Whisper ─────────────────────────────────────────────────────────────────────
@@ -156,12 +160,25 @@ function makeProgressCallback(modelName) {
   }
 }
 
+function downloadNative(model, signal) {
+  return ensureModel(cfg.cacheDir, model, progress => {
+    post({ type: 'model-progress', model, data: { status: 'progress', progress } })
+  }, signal)
+}
+
 // Create (downloading if needed) a Whisper ASR pipeline for the given model,
 // on the GPU where possible (CoreML on macOS, DirectML on Windows) with a CPU
 // fallback. Throws on failure. Used both for the active dictation model and
 // for temporary per-file models. Returns the pipeline and the device it uses.
 /** @returns {Promise<{ pipe: any, device: string }>} */
-async function buildWhisperPipeline(modelName, progress_callback, { warm = true } = {}) {
+async function buildWhisperPipeline(modelName, progress_callback, { warm = true, signal = /** @type {AbortSignal | undefined} */ (undefined) } = {}) {
+  if (isNativeModel(modelName)) {
+    const weights = await downloadNative(modelName, signal)
+    signal?.throwIfAborted()
+    const pipe = new NativeWhisper(cfg.engineDir, weights, cfg.metal)
+    await pipe.start(signal)
+    return { pipe, device: pipe.device }
+  }
   const { pipeline, env } = await import('@huggingface/transformers')
   env.cacheDir = cfg.cacheDir
   const modelId = `${PROVIDER}/whisper-${modelName}`
@@ -288,6 +305,11 @@ async function detectLanguage(pipe, pcm) {
 // paid only once. Keyed by main's dictation id; small, bounded cache.
 /** @type {Map<unknown, string>} */
 const detectedBySession = new Map()
+function rememberLanguage(key, name) {
+  if (key == null) return
+  detectedBySession.set(key, name)
+  if (detectedBySession.size > 20) detectedBySession.delete(detectedBySession.keys().next().value)
+}
 
 /**
  * Language to transcribe with: the configured one, or for 'auto' the detected
@@ -300,10 +322,7 @@ async function resolveLanguage(pipe, pcm, language, sessionKey) {
   let code = sessionKey != null ? detectedBySession.get(sessionKey) : undefined
   if (!code) {
     code = await detectLanguage(pipe, pcm)
-    if (sessionKey != null) {
-      detectedBySession.set(sessionKey, code)
-      if (detectedBySession.size > 20) detectedBySession.delete(detectedBySession.keys().next().value)
-    }
+    rememberLanguage(sessionKey, code)
   }
   return { whisper: code, name: languageFromCode(code) }
 }
@@ -420,7 +439,7 @@ async function ensureDictationPipeline() {
   const built = await buildWhisperPipeline(loadedModel, makeProgressCallback(loadedModel))
   whisperPipeline = built.pipe
   loadedDevice = built.device
-  log(`Dictation model reloaded: ${PROVIDER}/whisper-${loadedModel}`)
+  log(`Dictation model reloaded: ${loadedModel}`)
   post({ type: 'model-progress', model: loadedModel, data: { status: 'ready' } })
 }
 
@@ -452,7 +471,7 @@ function decodeFileToWhisperPCM(filePath, job) {
     const ff = getFfmpegPath()
     if (!ff) { reject(new Error('ffmpeg binary not found')); return }
     const args = [
-      '-i', filePath,
+      '-nostdin', '-protocol_whitelist', 'file,pipe', '-i', filePath,
       '-f', 'f32le', '-ac', '1', '-ar', String(WHISPER_SAMPLE_RATE),
       '-loglevel', 'error', 'pipe:1',
     ]
@@ -486,8 +505,14 @@ let llmBusy = false            // single context sequence -> one summarize at a 
 // createModelDownloader validates/resumes, so an already-present model
 // completes near-instantly.
 async function ensureLlmModel(modelUri) {
+  if (path.isAbsolute(modelUri)) return modelUri
+  // Resolving a Hugging Face URI can require a network request even for an
+  // existing download. Use the complete default GGUF directly when offline.
+  if (modelUri === DEFAULT_LLM_URI) {
+    const cached = path.join(cfg.llmCacheDir, 'hf_unsloth_Qwen3-4B-Instruct-2507.Q4_K_M.gguf')
+    if (fs.statSync(cached, { throwIfNoEntry: false })?.size === 2497281120) return cached
+  }
   const { createModelDownloader } = await import('node-llama-cpp')
-  log(`LLM model: ${modelUri}`)
   fs.mkdirSync(cfg.llmCacheDir, { recursive: true })
   let lastPct = -1
   const downloader = await createModelDownloader({
@@ -502,9 +527,11 @@ async function ensureLlmModel(modelUri) {
       }
     },
   })
-  const modelPath = await downloader.download()
-  log(`LLM model ready: ${modelPath}`)
-  return modelPath
+  try {
+    return await downloader.download()
+  } finally {
+    post({ type: 'model-progress', model: 'LLM', data: { status: 'ready' } })
+  }
 }
 
 // Lazily load the LLM on first use and keep it warm.
@@ -519,7 +546,7 @@ async function loadLlm(modelUri) {
   try {
     const { getLlama } = await import('node-llama-cpp')
     const modelPath = await ensureLlmModel(modelUri)
-    if (!llama) llama = await getLlama()
+    if (!llama) llama = await getLlama({ build: 'never' })
     llmModel = await llama.loadModel({ modelPath })
     log('LLM loaded')
   } finally {
@@ -581,7 +608,7 @@ async function handleLoadModel({ id, model }) {
       whisperPipeline = built.pipe
       loadedModel = model
       loadedDevice = built.device
-      log(`Model ready: ${PROVIDER}/whisper-${model}`)
+      log(`Model ready: ${model} (${loadedDevice})`)
       // Free the previous model's native memory - without this every model
       // switch stacks another multi-GB session (memory pressure was one source
       // of the allocator crashes).
@@ -601,6 +628,10 @@ async function handleLoadModel({ id, model }) {
 async function handlePreloadModel({ id, model }) {
   try {
     await enqueue(async () => {
+      if (isNativeModel(model)) {
+        await downloadNative(model, undefined)
+        return
+      }
       const old = whisperPipeline
       whisperPipeline = null
       await disposePipeline(old)
@@ -622,12 +653,21 @@ async function handlePreloadModel({ id, model }) {
 
 // Dictation transcription on the warm pipeline (queued). Rebuilds the pipeline
 // first if a file job freed it and the background reload didn't run yet.
-async function handleTranscribe({ id, pcm, language, maxNewTokens, applyMarkers, sessionKey }) {
+async function handleTranscribe({ id, pcm, language, maxNewTokens, applyMarkers, sessionKey, preview, prompt }) {
   try {
     const res = await enqueue(async () => {
       await ensureDictationPipeline()
       if (!whisperPipeline) throw new Error('No model loaded')
       const samples = pcm instanceof Float32Array ? pcm : Float32Array.from(pcm)
+      if (whisperPipeline instanceof NativeWhisper) {
+        const t0 = Date.now()
+        const lang = language === 'auto' ? detectedBySession.get(sessionKey) || 'auto' : language
+        const result = await whisperPipeline.recognize(samples, { language: lang, prompt })
+        // A tentative partial must never lock in the wrong language.
+        if (!preview && language === 'auto' && result.language && result.text) rememberLanguage(sessionKey, result.language)
+        log(`transcribe(): done after ${((Date.now() - t0) / 1000).toFixed(2)}s (${preview ? 'preview' : 'final'})`)
+        return result
+      }
       return transcribe(whisperPipeline, samples, { language, maxNewTokens, applyMarkers: applyMarkers !== false, sessionKey })
     })
     ok(id, res)
@@ -636,65 +676,49 @@ async function handleTranscribe({ id, pcm, language, maxNewTokens, applyMarkers,
   }
 }
 
-// File transcription: decode via ffmpeg, then transcribe. If the requested
-// model is the loaded dictation model, reuse the warm pipeline (queued);
-// otherwise build a temporary pipeline that runs independently of the chain
-// (own ONNX session) and dispose it afterwards.
-async function handleTranscribeFile({ id, filePath, model, language }) {
-  const job = { id, cancelled: false, stopper: /** @type {any} */ (null), ffmpeg: /** @type {any} */ (null) }
+// The file and dictation paths share the same serial queue. Do not retain
+// two large models while decoding files on machines with limited memory.
+async function handleTranscribeFile({ id, filePath, model, language, prompt }) {
+  const job = { id, cancelled: false, controller: new AbortController(), stopper: /** @type {any} */ (null), ffmpeg: null }
   activeFileJob = job
+  const { signal } = job.controller
+  const onProgress = (pct, chunk, totalChunks) => post({ type: 'progress', id, pct, chunk, totalChunks })
   try {
-    const { InterruptableStoppingCriteria } = await import('@huggingface/transformers')
-    job.stopper = new InterruptableStoppingCriteria()
-    if (job.cancelled) throw cancelledError()
-
-    const pcm = await decodeFileToWhisperPCM(filePath, job)
-    log(`File decoded: ${(pcm.length / WHISPER_SAMPLE_RATE).toFixed(1)}s from ${path.basename(filePath)} (model: ${model})`)
-    if (job.cancelled) throw cancelledError()
-
-    const onProgress = (pct, chunk, totalChunks) => post({ type: 'progress', id, pct, chunk, totalChunks })
-    const opts = { language, maxNewTokens: 444, onProgress, stopper: job.stopper }
-
-    /** @type {{ text: string, language: string | null }} */
-    let res
-    let usedTempModel = false
-    if (model === loadedModel && whisperPipeline) {
-      res = await enqueue(() => {
-        if (job.cancelled) throw cancelledError() // cancelled while queued
-        return transcribe(whisperPipeline, pcm, opts)
-      })
-    } else {
-      usedTempModel = true
-      res = await enqueue(async () => {
-        if (job.cancelled) throw cancelledError() // cancelled while queued
-        // Free the dictation model for the duration of the file job. Two
-        // multi-GB ONNX sessions plus inference activations in one process is
-        // the regime in which onnxruntime dies natively (reproduced: resident
-        // medium fp32/CoreML + large q8 inference killed the worker at ~11 GB
-        // RSS on a 64 GB machine, while the same job with the dictation model
-        // freed survived). The dictation pipeline is reloaded right after.
+    const res = await enqueue(async () => {
+      signal.throwIfAborted()
+      const reuse = model === loadedModel && whisperPipeline
+      if (!reuse) {
         const old = whisperPipeline
         whisperPipeline = null
         await disposePipeline(old)
-        /** @type {any} */ let tempPipe = null
-        try {
-          tempPipe = (await buildWhisperPipeline(model, makeProgressCallback(model))).pipe
-          if (job.cancelled) throw cancelledError() // cancelled during download
-          post({ type: 'model-progress', model, data: { status: 'ready' } })
-          return await transcribe(tempPipe, pcm, opts)
-        } finally {
-          await disposePipeline(tempPipe)
+      }
+      const pipe = reuse || (await buildWhisperPipeline(model, makeProgressCallback(model), { signal })).pipe
+      try {
+        signal.throwIfAborted()
+        if (!reuse) post({ type: 'model-progress', model, data: { status: 'ready' } })
+        if (pipe instanceof NativeWhisper) {
+          const result = await transcribeMedia(pipe, getFfmpegPath(), filePath, { language, prompt, signal, onProgress })
+          result.text = applyMarkersFor(result.text, result.language)
+          return result
         }
-      })
-    }
+        const { InterruptableStoppingCriteria } = await import('@huggingface/transformers')
+        job.stopper = new InterruptableStoppingCriteria()
+        signal.throwIfAborted()
+        const pcm = await decodeFileToWhisperPCM(filePath, job)
+        signal.throwIfAborted()
+        return await transcribe(pipe, pcm, { language, maxNewTokens: 444, onProgress, stopper: job.stopper })
+      } finally {
+        if (!reuse) await disposePipeline(pipe)
+      }
+    })
+    if (signal.aborted) throw cancelledError()
     ok(id, res)
-    if (usedTempModel) scheduleDictationReload()
   } catch (err) {
-    if (!(/** @type {any} */ (err)?.cancelled)) logErr('File transcription error:', errMsg(err))
-    fail(id, err)
-    scheduleDictationReload() // no-op if the pipeline is still loaded
+    if (!signal.aborted) logErr('File transcription error:', errMsg(err))
+    fail(id, signal.aborted ? cancelledError() : err)
   } finally {
     if (activeFileJob === job) activeFileJob = null
+    scheduleDictationReload()
   }
 }
 
@@ -702,6 +726,7 @@ function handleCancelFile() {
   if (!activeFileJob) return
   log('File transcription: stop requested')
   activeFileJob.cancelled = true
+  activeFileJob.controller.abort()
   activeFileJob.stopper?.interrupt()
   try { activeFileJob.ffmpeg?.kill('SIGKILL') } catch { /* already exited */ }
 }
@@ -737,7 +762,8 @@ async function handleSmoke({ id }) {
     // never try to compile llama.cpp on the user's machine.
     const { getLlama } = await import('node-llama-cpp')
     const l = await getLlama({ build: 'never' })
-    ok(id, { backends, ffmpeg: ffVersion, llamaGpu: l.gpu })
+    const native = cfg.engineDir ? smokeEngine(cfg.engineDir) : undefined
+    ok(id, { backends, ffmpeg: ffVersion, llamaGpu: l.gpu, native })
   } catch (err) {
     fail(id, err)
   }
@@ -746,10 +772,10 @@ async function handleSmoke({ id }) {
 function onMessage(msg) {
   switch (msg?.type) {
     case 'init':
-      cfg = { cacheDir: msg.cacheDir, llmCacheDir: msg.llmCacheDir, isDev: !!msg.isDev, gpu: msg.gpu !== false }
+      cfg = { cacheDir: msg.cacheDir, llmCacheDir: msg.llmCacheDir, isDev: !!msg.isDev, gpu: !!msg.gpu, metal: msg.metal !== false, engineDir: msg.engineDir || '' }
       log(`Whisper worker ready (pid ${process.pid}, gpu=${cfg.gpu})`)
       break
-    case 'config':          cfg.gpu = msg.gpu !== false; break
+    case 'config':          cfg.gpu = !!msg.gpu; cfg.metal = msg.metal !== false; break
     case 'smoke':           handleSmoke(msg); break
     case 'load-model':      handleLoadModel(msg); break
     case 'preload-model':   handlePreloadModel(msg); break
@@ -782,5 +808,11 @@ if (parentPort) {
 } else {
   process.on('message', (msg) => onMessage(decodeTypedArrays(msg)))
   // Main gone (crash/kill): don't linger as an orphan holding GBs of model.
-  process.on('disconnect', () => process.exit(0))
+  const shutdown = () => {
+    handleCancelFile()
+    if (whisperPipeline instanceof NativeWhisper) whisperPipeline.dispose()
+    process.exit(0)
+  }
+  process.on('disconnect', shutdown)
+  process.on('SIGTERM', shutdown)
 }

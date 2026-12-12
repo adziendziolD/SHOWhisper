@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'">
   <title>SHOWhisper Overlay</title>
   <link rel="stylesheet" href="overlay.css" />
 </head>
@@ -20,11 +21,14 @@
       <span id="loading-pct">0%</span>
     </div>
 
+    <div id="state-starting" data-i18n="overlay.starting"></div>
     <div id="state-recording">
       <div id="rec-row">
+        <button id="discard"><svg viewBox="0 0 16 16"><path d="M4 4l8 8m0-8-8 8"/></svg></button>
         <span id="rec-dot"></span>
         <canvas id="waveform" width="180" height="36"></canvas>
         <span id="rec-timer">0:00</span>
+        <button id="finish"><svg viewBox="0 0 16 16"><path d="M3 8l3 3 7-7"/></svg></button>
       </div>
       <div id="live-text"></div>
     </div>
@@ -50,10 +54,12 @@
         stroke-linecap="round" stroke-linejoin="round">
         <polyline points="20 6 9 17 4 12"/>
       </svg>
+      <span id="result-label"></span>
     </div>
   </div>
 
   <script src="../shared/audio.js"></script>
+  <script src="../shared/capture.js"></script>
   <script src="overlay-renderer.js"></script>
 </body>
 </html>

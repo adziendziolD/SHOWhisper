@@ -3,164 +3,56 @@
 <head>
   <meta charset="UTF-8"/>
   <title>SHOWhisper – Datei-Transkription</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
+  <link rel="stylesheet" href="ui.css">
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: #111113;
-      color: #e8e8ea;
-      padding: 24px;
-      font-size: 13px;
-      line-height: 1.5;
-    }
-
-    h1 {
-      font-size: 15px;
-      font-weight: 600;
-      margin-bottom: 16px;
-      color: #fff;
-      letter-spacing: -0.01em;
-    }
-
-    label {
-      display: block;
-      font-size: 11px;
-      font-weight: 500;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: #888;
-      margin-bottom: 6px;
-    }
-
-    /* Drop zone / picker */
+    body { padding: 22px 26px; }
+    header { margin-bottom: 20px; }
+    .local { color: var(--muted); font-size: 11px; }
     #dropzone {
-      border: 1.5px dashed #33333a;
-      border-radius: 12px;
-      padding: 22px;
-      text-align: center;
-      color: #888;
-      transition: border-color 0.15s, background 0.15s;
-      cursor: pointer;
-      margin-bottom: 16px;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      min-height: clamp(180px, 52vh, 480px); width: 100%; gap: 7px; border-radius: 16px;
+      border: 1.5px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+      background: var(--card); font-weight: 580; font-size: 15px;
     }
-    #dropzone.drag { border-color: #5b5bd6; background: #17171d; color: #cfcfe6; }
-    #dropzone .hint { font-size: 11px; color: #555; margin-top: 4px; }
-
-    #model-field { margin-bottom: 16px; }
-    #model-field .hint { font-size: 11px; color: #555; margin-top: 5px; }
-    select {
-      width: 100%;
-      padding: 8px 10px;
-      background: #1e1e22;
-      border: 1px solid #2e2e34;
-      border-radius: 8px;
-      color: #e8e8ea;
-      font-size: 13px;
-      outline: none;
-    }
-    select:focus { border-color: #5b5bd6; }
-    select:disabled { opacity: 0.5; }
-
-    textarea {
-      width: 100%;
-      min-height: 120px;
-      resize: vertical;
-      padding: 10px 12px;
-      background: #1a1a1f;
-      border: 1px solid #2e2e34;
-      border-radius: 8px;
-      color: #e8e8ea;
-      font: inherit;
-      font-size: 13px;
-      line-height: 1.55;
-      outline: none;
-    }
-    textarea:focus { border-color: #5b5bd6; }
-
-    .section { margin-bottom: 18px; }
-    .section.hidden { display: none; }
-
-    .row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 6px;
-    }
-    .row .tools { display: flex; gap: 6px; }
-
-    button {
-      padding: 6px 14px;
-      border-radius: 8px;
-      border: none;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: opacity 0.15s;
-      background: #2e2e34;
-      color: #e8e8ea;
-    }
-    button:hover { opacity: 0.85; }
-    button:disabled { opacity: 0.5; cursor: default; }
-    button.primary { background: #5b5bd6; color: #fff; }
-
-    #status {
-      font-size: 12px;
-      color: #888;
-      min-height: 18px;
-      margin-bottom: 12px;
-    }
-    #status.error { color: #f87171; }
-    .flash { color: #4ade80; font-size: 11px; margin-left: 4px; }
-
-    .spinner {
-      display: inline-block;
-      width: 12px; height: 12px;
-      border: 2px solid #444;
-      border-top-color: #5b5bd6;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-      vertical-align: -2px;
-      margin-right: 6px;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    #progress { display: none; margin-bottom: 12px; }
+    #dropzone.drag, #dropzone:hover { background: var(--tint); border-color: var(--accent); }
+    #dropzone svg { height: 56px; width: 56px; margin-bottom: 6px; color: var(--accent); background: var(--tint); padding: 13px; border-radius: 18px; }
+    .pick { padding: 7px 15px; font-size: 12px; color: var(--on-accent); background: var(--accent); margin-top: 11px; border-radius: 9px; }
+    body.has-file #dropzone { min-height: 52px; flex-direction: row; font-size: 13px; }
+    body.has-file #dropzone svg { margin: 0; width: 22px; height: 22px; padding: 2px; background: none; }
+    body.has-file #dropzone .pick, body.has-file #dropzone .hint { display: none; }
+    #model-field { margin: 17px 0; padding: 13px 15px; }
+    #model-field select { max-width: 57%; }
+    #model-field .hint { margin-top: 7px; }
+    #status { font-size: 12px; margin: 14px 0; overflow-wrap: anywhere; color: var(--muted); }
+    #status.error { color: var(--danger); }
+    .section { margin-bottom: 15px; }
+    .section > .row { margin-bottom: 8px; flex-wrap: wrap; }
+    .tools, #subtitles { display: flex; gap: 6px; align-items: center; }
+    #subtitles { margin-top: 9px; }
+    #subtitles .hint { flex: 1; }
+    #words { font-weight: 400; color: var(--muted); font-size: 12px; }
+    textarea { min-height: 176px; font-size: 14px; line-height: 1.62; }
+    #progress { display: none; }
     #progress.visible { display: block; }
-    .progress-track {
-      height: 5px;
-      background: #2e2e34;
-      border-radius: 999px;
-      overflow: hidden;
-    }
-    #progress-fill {
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, #5b5bd6, #7c7ce0);
-      border-radius: 999px;
-      transition: width 0.2s ease;
-    }
-    .progress-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-top: 6px;
-    }
-    #progress-pct { font-size: 11px; color: #555; }
-    #btn-stop { padding: 4px 12px; font-size: 11px; background: #3a2226; color: #f87171; }
+    .progress-row { margin-top: 10px; }
+    .spinner { display:inline-block; width:12px; height:12px; margin-right:7px; border: 2px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: spin .75s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
-  <h1 data-i18n="result.heading">🎙 SHOWhisper – Datei-Transkription</h1>
+  <header><h1 data-i18n="result.file"></h1><span class="local" data-i18n="settings.local"></span></header>
+  <button id="dropzone">
+    <svg viewBox="0 0 24 24"><path d="M4 20V4a2 2 0 0 1 2-2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM14 2v6h6M8 13v2m3-4v6m3-5v4m3-3v2"/></svg>
+    <span data-i18n="result.drop"></span>
+    <span class="hint" data-i18n="result.dropHint"></span>
+    <span class="pick" data-i18n="result.choose"></span>
+  </button>
 
-  <div id="dropzone">
-    <div data-i18n="result.drop">Mediendatei hierher ziehen oder auswählen</div>
-    <div class="hint" data-i18n="result.dropHint">mp4, mov, mp3, m4a, wav …</div>
-  </div>
-
-  <div id="model-field">
+  <div id="model-field" class="card">
+    <div class="row">
     <label for="file-model" data-i18n="result.model">Transkriptions-Modell für Dateien</label>
-    <select id="file-model"></select>
+    <select id="file-model"></select></div>
     <p class="hint" data-i18n="result.modelHint">Für Dateien lohnt sich ein größeres Modell (genauer). Das Diktat-Modell bleibt davon unberührt.</p>
   </div>
 
@@ -168,15 +60,15 @@
 
   <div id="progress">
     <div class="progress-track"><div id="progress-fill"></div></div>
-    <div class="progress-row">
+    <div class="row progress-row">
       <span id="progress-pct">0%</span>
-      <button id="btn-stop" data-i18n="result.stop">Stoppen</button>
+      <button class="danger" id="btn-stop" data-i18n="result.stop">Stoppen</button>
     </div>
   </div>
 
   <div id="transcript-section" class="section hidden">
     <div class="row">
-      <label style="margin:0" data-i18n="result.transcript">Transkript</label>
+      <div><label for="transcript" data-i18n="result.transcript"></label> <span id="words"></span></div>
       <div class="tools">
         <button id="btn-summarize" class="primary" data-i18n="result.summarize">Zusammenfassen</button>
         <button id="btn-copy-t" data-i18n="result.copy">Kopieren</button>
@@ -184,6 +76,10 @@
       </div>
     </div>
     <textarea id="transcript" spellcheck="false"></textarea>
+    <div id="subtitles" hidden>
+      <span class="hint" data-i18n="result.subtitleHint"></span>
+      <button id="save-srt">SRT</button><button id="save-vtt">WebVTT</button>
+    </div>
   </div>
 
   <div id="summary-section" class="section hidden">
@@ -199,14 +95,29 @@
 
   <script>
     let currentLang = 'german'
+    let fileBusy = false
+    let revision = 0
     const T = (key, vars) => window.i18n.t(currentLang, key, vars)
     const $ = (id) => document.getElementById(id)
 
     function applyI18n(lang) {
       currentLang = lang
+      document.title = T('result.file')
+      countWords()
       document.querySelectorAll('[data-i18n]').forEach((el) => {
         el.textContent = T(el.dataset.i18n)
       })
+    }
+
+    function countWords() {
+      const count = $('transcript').value.trim().split(/\s+/u).filter(Boolean).length
+      $('words').textContent = count ? ' · ' + T('result.words', { count }) : ''
+    }
+    $('transcript').addEventListener('input', countWords)
+    for (const format of ['srt', 'vtt']) {
+      $('save-' + format).onclick = async () => {
+        if (await window.result.save('', format)) setStatus(T('result.saved'))
+      }
     }
 
     function setStatus(text, isError) {
@@ -253,6 +164,9 @@
     // ── File status from main ─────────────────────────────────────────────────
     window.result.onFileStatus((data) => {
       if (data.status === 'transcribing') {
+        revision++
+        fileBusy = true
+        document.body.classList.add('has-file')
         $('file-model').disabled = true
         $('transcript-section').classList.add('hidden')
         $('summary-section').classList.add('hidden')
@@ -265,23 +179,31 @@
         // notice but keep the running job's progress UI untouched.
         setStatus(data.message || '', true)
       } else if (data.status === 'done') {
+        fileBusy = false
         $('file-model').disabled = false
         hideProgress()
-        setStatus('')
+        setStatus(data.transcript ? data.name : T('overlay.empty'))
+        document.body.classList.add('has-file')
         $('transcript').value = data.transcript || ''
+        $('subtitles').hidden = !data.segments?.length
+        countWords()
         $('transcript-section').classList.remove('hidden')
         $('summary-section').classList.add('hidden')
         $('btn-summarize').disabled = !data.transcript
       } else if (data.status === 'cancelled') {
+        fileBusy = false
         $('file-model').disabled = false
         hideProgress()
         $('transcript-section').classList.add('hidden')
         $('summary-section').classList.add('hidden')
+        document.body.classList.remove('has-file')
         setStatus(T('result.cancelled'))
       } else if (data.status === 'error') {
+        fileBusy = false
         $('file-model').disabled = false
         hideProgress()
         $('transcript-section').classList.add('hidden')
+        document.body.classList.remove('has-file')
         setStatus(T('result.error', { error: data.message || '' }), true)
       }
     })
@@ -290,7 +212,6 @@
     async function initModelSelect() {
       const cfg = await window.result.config()
       const sel = $('file-model')
-      let currentModel = cfg.fileModel
       sel.innerHTML = ''
       for (const m of cfg.models) {
         const opt = document.createElement('option')
@@ -306,27 +227,29 @@
         const wanted = sel.value
         sel.disabled = true
         const applied = await window.result.setFileModel(wanted)
-        currentModel = applied
         if (applied !== wanted) sel.value = applied
-        sel.disabled = false
+        sel.disabled = fileBusy
       })
     }
 
     // ── Summarize ─────────────────────────────────────────────────────────────
     $('btn-summarize').addEventListener('click', async () => {
+      const request = revision
       const text = $('transcript').value.trim()
       if (!text) return
       $('btn-summarize').disabled = true
       setBusyStatus(T('result.summarizing'))
       try {
         const summary = await window.result.summarize(text)
+        if (request !== revision) return
         $('summary').value = summary || ''
         $('summary-section').classList.remove('hidden')
         setStatus('')
       } catch (err) {
+        if (request !== revision) return
         setStatus(T('result.error', { error: (err && err.message) || String(err) }), true)
       } finally {
-        $('btn-summarize').disabled = false
+        if (request === revision) $('btn-summarize').disabled = false
       }
     })
 

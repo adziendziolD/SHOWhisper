@@ -89,9 +89,23 @@
       (pendingLen >= MIN_CHUNK_S * rate && silentRun >= pauseSamples)
   }
 
+  // Pick a quiet 100 ms near the boundary. Carry everything after it into
+  // the next window, with neither a gap nor a duplicate overlap.
+  function quietCut(samples, rate, searchSeconds) {
+    const width = rate / 10
+    let best = Infinity
+    let cut = samples.length
+    for (let end = samples.length; end > samples.length - searchSeconds * rate && end >= width; end -= width / 2) {
+      let energy = 0
+      for (let i = end - width; i < end; i++) energy += samples[i] ** 2
+      if (energy < best) { best = energy; cut = end - width / 2 }
+    }
+    return cut
+  }
+
   const api = {
     MIN_CHUNK_S, MAX_CHUNK_S, PAUSE_MS, SILENCE_AVG_ABS, TRIM_PEAK_FLOOR, TRIM_KEEP_MS,
-    isSilent, trimSilence, concat, blockPeak, shouldCut,
+    isSilent, trimSilence, concat, blockPeak, shouldCut, quietCut,
   }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api

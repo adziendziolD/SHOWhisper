@@ -1,424 +1,207 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8"/>
-  <title>SHOWhisper – Einstellungen</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: #111113;
-      color: #e8e8ea;
-      padding: 24px;
-      font-size: 13px;
-      line-height: 1.5;
-    }
-
-    h1 {
-      font-size: 15px;
-      font-weight: 600;
-      margin-bottom: 20px;
-      color: #fff;
-      letter-spacing: -0.01em;
-    }
-
-    .field {
-      margin-bottom: 16px;
-    }
-
-    label {
-      display: block;
-      font-size: 11px;
-      font-weight: 500;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: #888;
-      margin-bottom: 6px;
-    }
-
-    select {
-      width: 100%;
-      padding: 8px 10px;
-      background: #1e1e22;
-      border: 1px solid #2e2e34;
-      border-radius: 8px;
-      color: #e8e8ea;
-      font-size: 13px;
-      outline: none;
-      transition: border-color 0.15s;
-    }
-
-    select:focus {
-      border-color: #5b5bd6;
-    }
-
-    select option { background: #1e1e22; }
-
-    textarea {
-      width: 100%;
-      min-height: 70px;
-      padding: 8px 10px;
-      background: #1e1e22;
-      border: 1px solid #2e2e34;
-      border-radius: 8px;
-      color: #e8e8ea;
-      font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      resize: vertical;
-      outline: none;
-    }
-    textarea:focus { border-color: #5b5bd6; }
-
-    .row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .row > select { flex: 1; }
-
-    .check {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 13px;
-      color: #e8e8ea;
-      text-transform: none;
-      letter-spacing: 0;
-      font-weight: 400;
-      cursor: pointer;
-      margin-bottom: 0;
-    }
-    .check input { accent-color: #5b5bd6; }
-
-    .hotkey {
-      flex: 1;
-      text-align: left;
-      background: #1e1e22;
-      border: 1px solid #2e2e34;
-      color: #e8e8ea;
-      font-weight: 500;
-    }
-    .hotkey.recording { border-color: #5b5bd6; color: #a5a5f0; }
-    .small-btn {
-      padding: 6px 10px;
-      font-size: 11px;
-      background: #2e2e34;
-      color: #e8e8ea;
-    }
-    .error { color: #f87171; }
-    .warn { color: #fbbf24; }
-
-    #version {
-      margin-top: 16px;
-      font-size: 11px;
-      color: #444;
-      text-align: center;
-    }
-
-    .hint {
-      margin-top: 5px;
-      font-size: 11px;
-      color: #555;
-    }
-
-    .hint a {
-      color: #5b5bd6;
-      text-decoration: none;
-      cursor: pointer;
-    }
-
-    .divider {
-      height: 1px;
-      background: #2e2e34;
-      margin: 20px 0;
-    }
-
-    button {
-      padding: 8px 18px;
-      border-radius: 8px;
-      border: none;
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: opacity 0.15s;
-    }
-
-    button:hover { opacity: 0.85; }
-
-    #status {
-      font-size: 12px;
-      color: #4ade80;
-      text-align: right;
-      min-height: 18px;
-      margin-top: 10px;
-    }
-
-    #progress-section {
-      display: none;
-      margin-top: 16px;
-      padding: 12px 14px;
-      background: #1a1a1f;
-      border: 1px solid #2e2e34;
-      border-radius: 10px;
-    }
-
-    #progress-section.visible { display: block; }
-
-    #progress-label {
-      font-size: 12px;
-      color: #888;
-      margin-bottom: 8px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    #progress-label span {
-      color: #e8e8ea;
-      font-weight: 500;
-    }
-
-    .progress-bar-track {
-      height: 5px;
-      background: #2e2e34;
-      border-radius: 999px;
-      overflow: hidden;
-    }
-
-    #progress-bar-fill {
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, #5b5bd6, #7c7ce0);
-      border-radius: 999px;
-      transition: width 0.2s ease;
-    }
-
-    #progress-pct {
-      font-size: 11px;
-      color: #555;
-      text-align: right;
-      margin-top: 5px;
-    }
-
-    /* ── Model cache ─────────────────────────────────────────────────────── */
-    .cache-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    #cache-total {
-      font-size: 12px;
-      color: #888;
-      font-variant-numeric: tabular-nums;
-      text-transform: none;
-      letter-spacing: 0;
-    }
-    .cache-sub {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin: 8px 0 10px;
-    }
-    .cache-sub a {
-      color: #5b5bd6;
-      text-decoration: none;
-      cursor: pointer;
-      font-size: 11px;
-    }
-    #btn-clear-cache {
-      padding: 4px 10px;
-      font-size: 11px;
-      background: #2e2e34;
-      color: #f87171;
-    }
-    #btn-clear-cache:disabled { color: #555; cursor: default; }
-    .cache-list {
-      max-height: 150px;
-      overflow-y: auto;
-      border: 1px solid #2e2e34;
-      border-radius: 8px;
-      background: #1a1a1f;
-    }
-    .cache-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 7px 10px;
-      border-bottom: 1px solid #2e2e34;
-    }
-    .cache-row:last-child { border-bottom: none; }
-    .cache-row .name {
-      flex: 1;
-      font-size: 12px;
-      color: #e8e8ea;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .cache-row .prov { color: #666; }
-    .cache-row .size {
-      font-size: 11px;
-      color: #888;
-      font-variant-numeric: tabular-nums;
-    }
-    .cache-row .del {
-      padding: 2px 8px;
-      font-size: 12px;
-      background: transparent;
-      color: #f87171;
-      border-radius: 6px;
-    }
-    .cache-row .del:disabled { color: #555; cursor: default; opacity: 0.5; }
-    .cache-empty {
-      padding: 14px;
-      text-align: center;
-      color: #555;
-      font-size: 12px;
-    }
-  </style>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
+  <title>SHOWhisper</title>
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="settings.css">
 </head>
 <body>
-  <h1 data-i18n="settings.heading">🎙 SHOWhisper – Einstellungen</h1>
-
-  <div class="field">
-    <label data-i18n="settings.language.label">Transkriptions-Sprache</label>
-    <select id="language"></select>
-    <p class="hint"><span data-i18n="settings.language.hint">Sprache, in der du sprichst und die transkribiert wird.</span> <span id="lang-status"></span></p>
-  </div>
-
-  <div class="field">
-    <label data-i18n="settings.uiLanguage.label">App-Sprache</label>
-    <select id="ui-language">
-      <option value="german" data-i18n="lang.german">Deutsch</option>
-      <option value="english" data-i18n="lang.english">Englisch</option>
-      <option value="french" data-i18n="lang.french">Französisch</option>
-    </select>
-  </div>
-
-  <div class="divider"></div>
-
-  <div class="field">
-    <label data-i18n="settings.hotkeyDictate.label">Tastenkürzel Diktat</label>
-    <div class="row">
-      <button id="hk-hotkeyDictate" class="hotkey" data-key="hotkeyDictate"></button>
+  <aside>
+    <div class="brand">
+      <svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4" stroke-width="2.35"/></svg>
+      SHOWhisper
     </div>
-  </div>
-
-  <div class="field">
-    <label data-i18n="settings.hotkeyAi.label">Tastenkürzel KI-Aktion</label>
-    <div class="row">
-      <button id="hk-hotkeyAi" class="hotkey" data-key="hotkeyAi"></button>
-      <button id="hk-ai-off" class="small-btn" data-i18n="settings.hotkey.disable">Aus</button>
+    <nav>
+      <button data-panel="dictation" class="selected"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-3 0h6"/></svg><span data-i18n="settings.dictation"></span></button>
+      <button data-panel="models"><svg viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><span data-i18n="settings.models"></span></button>
+      <button data-panel="dictionary"><svg viewBox="0 0 24 24"><path d="M5 19V5a3 3 0 0 1 3-3h11v20H8a3 3 0 1 1 0-6h11M9 7h6m-6 4h4"/></svg><span data-i18n="settings.dictionary"></span></button>
+      <button data-panel="history"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg><span data-i18n="settings.recents"></span></button>
+      <button data-panel="general"><svg viewBox="0 0 24 24"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span data-i18n="settings.general"></span></button>
+    </nav>
+    <button id="open-file"><svg viewBox="0 0 24 24"><path d="M4 20V4a2 2 0 0 1 2-2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM14 2v6h6M8 13h8m-8 4h5"/></svg><span data-i18n="result.file"></span></button>
+    <button id="open-setup"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3v.1"/></svg><span data-i18n="menu.onboarding"></span></button>
+    <div id="version"></div>
+  </aside>
+  <main>
+    <header>
+      <h1 id="page-title" data-i18n="settings.dictation"></h1>
+      <div class="local"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><span data-i18n="settings.local"></span></div>
+    </header>
+    <div id="progress-section" hidden>
+      <div class="row"><span data-i18n="overlay.loading"></span><span id="progress-pct"></span></div>
+      <div class="track"><div id="progress-bar-fill"></div></div>
     </div>
-    <p class="hint"><span data-i18n="settings.hotkey.hint">Klicken und neue Kombination drücken (Esc bricht ab).</span> <span id="hk-status"></span></p>
-  </div>
-
-  <div class="field">
-    <label data-i18n="settings.aiMode.label">KI-Aktion</label>
-    <select id="ai-mode"></select>
-    <p class="hint" data-i18n="settings.aiMode.hint">Was mit dem Diktat passiert, wenn du es mit dem KI-Tastenkürzel aufnimmst. Läuft lokal.</p>
-  </div>
-
-  <div class="divider"></div>
-
-  <div class="field">
-    <label class="check"><input type="checkbox" id="voice-commands"> <span data-i18n="settings.voiceCommands.label">Sprachbefehle („neue Zeile", „neuer Absatz")</span></label>
-  </div>
-
-  <div class="field">
-    <label data-i18n="settings.replacements.label">Ersetzungen / eigenes Vokabular</label>
-    <textarea id="replacements" spellcheck="false" placeholder="show whisper => SHOWhisper"></textarea>
-    <p class="hint"><span data-i18n="settings.replacements.hint">Eine Regel pro Zeile: gehört => richtig. Ganze Wörter, Groß-/Kleinschreibung egal.</span> <span id="repl-status"></span></p>
-  </div>
-
-  <div class="divider"></div>
-
-  <div class="field">
-    <label class="check"><input type="checkbox" id="gpu"> <span data-i18n="settings.gpu.label">GPU-Beschleunigung</span></label>
-    <p class="hint" id="gpu-status"></p>
-  </div>
-
-  <div class="field">
-    <div class="row">
-      <label class="check" style="flex:1"><input type="checkbox" id="history"> <span data-i18n="settings.history.label">Verlauf der letzten Diktate (Tray-Menü)</span></label>
-      <button id="btn-clear-history" class="small-btn" data-i18n="settings.history.clear">Leeren</button>
-    </div>
-  </div>
-
-  <div id="progress-section">
-    <div id="progress-label" data-i18n="overlay.loading">Modell wird geladen…</div>
-    <div class="progress-bar-track">
-      <div id="progress-bar-fill"></div>
-    </div>
-    <div id="progress-pct">0%</div>
-  </div>
-
-  <div id="status"></div>
-
-  <div class="divider"></div>
-
-  <div id="cache-section">
-    <div class="cache-header">
-      <label style="margin:0" data-i18n="cache.title">Modell-Cache</label>
-      <span id="cache-total">–</span>
-    </div>
-    <div class="cache-sub">
-      <a id="cache-open-link" data-i18n="cache.openFolder">Ordner öffnen →</a>
-      <button id="btn-clear-cache" data-i18n="cache.clearAll">Alles löschen</button>
-    </div>
-    <div id="cache-list" class="cache-list"></div>
-  </div>
-
-  <div id="version"></div>
-
+    <div id="status" role="status"></div>
+    <section id="dictation">
+      <button id="current">
+        <span><strong id="active-name"></strong><span id="device"></span></span>
+        <span id="signal" aria-hidden="true"></span>
+        <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+      <h2 data-i18n="settings.input"></h2>
+      <div class="group">
+        <div class="row"><label for="language" data-i18n="settings.language.label"></label><select id="language"></select></div>
+        <div class="row"><label for="microphone" data-i18n="settings.mic"></label><select id="microphone"></select></div>
+        <div class="row">
+          <div><label for="auto-paste" data-i18n="settings.autoPaste"></label><p class="hint" id="no-paste" data-i18n="settings.noPaste" hidden></p></div>
+          <input class="switch" id="auto-paste" type="checkbox">
+        </div>
+      </div>
+      <h2 data-i18n="settings.shortcuts"></h2>
+      <div class="group">
+        <div class="row"><label for="hk-hotkeyDictate" data-i18n="settings.hotkeyDictate.label"></label><button id="hk-hotkeyDictate" class="hotkey"></button></div>
+        <div class="row"><label for="hk-hotkeyAi" data-i18n="settings.hotkeyAi.label"></label><div class="actions">
+          <button id="hk-ai-off" data-i18n="settings.hotkey.disable"></button><button id="hk-hotkeyAi" class="hotkey"></button>
+        </div></div>
+        <div class="row"><label for="ai-mode" data-i18n="settings.aiMode.label"></label><select id="ai-mode"></select></div>
+      </div>
+      <p class="hint"><span data-i18n="settings.hotkey.hint"></span> <span id="hk-status"></span></p>
+    </section>
+    <section id="models" hidden>
+      <div class="group">
+        <div class="row"><label for="model" data-i18n="settings.modelLabel"></label><select id="model"></select><button id="use-model" class="primary"></button></div>
+        <div class="row">
+          <div><label for="gpu" data-i18n="settings.gpu.label"></label><p id="gpu-status"></p></div>
+          <input class="switch" id="gpu" type="checkbox">
+        </div>
+      </div>
+      <p class="hint" id="model-hint"></p>
+      <h2 class="row"><span data-i18n="cache.title"></span><span id="cache-total"></span></h2>
+      <div id="cache-list" class="group"></div>
+      <div class="row"><button id="cache-open-link" class="link" data-i18n="cache.openFolder"></button>
+        <button id="btn-clear-cache" class="danger" data-i18n="cache.clearAll"></button></div>
+    </section>
+    <section id="dictionary" hidden>
+      <div class="group">
+        <div class="row"><label for="voice-commands" data-i18n="settings.voiceCommands.label"></label><input class="switch" type="checkbox" id="voice-commands"></div>
+      </div>
+      <div id="terms">
+        <h2 style="margin:20px 0 8px"><label for="vocabulary" data-i18n="settings.vocabulary"></label></h2>
+        <textarea id="vocabulary" spellcheck="false" maxlength="500" placeholder="SHOWhisper&#10;Core ML&#10;Müller &amp; Söhne"></textarea>
+        <p class="hint" style="margin:7px 2px" data-i18n="settings.vocabularyHint"></p>
+      </div>
+      <h2><label for="replacements" data-i18n="settings.replacements.label"></label></h2>
+      <textarea id="replacements" spellcheck="false" placeholder="show whisper => SHOWhisper" maxlength="100000"></textarea>
+      <p class="hint" data-i18n="settings.replacements.hint"></p>
+    </section>
+    <section id="history" hidden>
+      <div class="group">
+        <div class="row"><div><label for="keep-history" data-i18n="settings.history.label"></label>
+          <p data-i18n="settings.localHistory"></p></div>
+          <input class="switch" type="checkbox" id="keep-history">
+        </div>
+      </div>
+      <div class="row" id="history-actions">
+        <input type="search" id="search" spellcheck="false">
+        <button id="btn-clear-history" class="danger" data-i18n="menu.history.clear"></button>
+      </div>
+      <div id="history-list"></div>
+    </section>
+    <section id="general" hidden>
+      <div class="group">
+        <div class="row">
+          <label for="ui-language" data-i18n="settings.uiLanguage.label"></label>
+          <select id="ui-language"><option value="german">Deutsch</option><option value="english">English</option><option value="french">Français</option></select>
+        </div>
+        <div class="row"><label for="updates" data-i18n="settings.updates"></label><input class="switch" type="checkbox" id="updates"></div>
+      </div>
+    </section>
+  </main>
   <script>
-    let currentLang = 'german'
+    const $ = id => document.getElementById(id)
+    const api = window.settings
+    let S, entries = [], cache = [], currentLang = 'german', loading = false
     const T = (key, vars) => window.i18n.t(currentLang, key, vars)
+    const locale = () => ({ german: 'de', french: 'fr', english: 'en' })[currentLang]
 
-    // Report the rendered content height to the main process so it can size the
-    // window to fit. The content height changes with the cache list length, the
-    // download progress box, and error messages, so observe the body instead of
-    // measuring only once.
-    const reportSize = () => window.settings.resize(document.body.scrollHeight)
-    new ResizeObserver(reportSize).observe(document.body)
-
-    // Localize the whole settings window to the given language.
     function applyI18n(lang) {
       currentLang = lang
+      document.documentElement.lang = locale()
       document.title = T('settings.title')
-      document.querySelectorAll('[data-i18n]').forEach((el) => {
-        el.textContent = T(el.dataset.i18n)
-      })
+      document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = T(el.dataset.i18n) })
+      $('search').placeholder = T('settings.search')
+      $('search').ariaLabel = T('settings.search')
+      $('current').title = T('settings.change')
     }
 
-    /** @type {any} */
-    let S = null   // settings snapshot from main ('settings-get')
+    function showPanel(id) {
+      stopCapture()
+      document.querySelectorAll('section').forEach(el => { el.hidden = el.id !== id })
+      document.querySelectorAll('[data-panel]').forEach(btn => {
+        const active = btn.dataset.panel === id
+        btn.classList.toggle('selected', active)
+        btn.setAttribute('aria-pressed', String(active))
+        if (active) {
+          $('page-title').dataset.i18n = btn.querySelector('span').dataset.i18n
+          $('page-title').textContent = T($('page-title').dataset.i18n)
+        }
+      })
+      document.querySelector('main').scrollTop = 0
+      if (id === 'models') refreshCache()
+      if (id === 'history') refreshHistory()
+    }
+    document.querySelectorAll('[data-panel]').forEach(btn => btn.onclick = () => showPanel(btn.dataset.panel))
+    $('current').onclick = () => showPanel('models')
+    $('open-file').onclick = () => api.openFile()
+    $('open-setup').onclick = () => api.openSetup()
+    for (let i = 0; i < 47; i++) {
+      const bar = document.createElement('i')
+      const envelope = Math.sin(i / 46 * Math.PI)
+      bar.style.height = (4 + envelope * (28 + 14 * Math.sin(i * .49) + 15 * Math.cos(i * 1.65))) + 'px'
+      bar.style.opacity = .12 + .72 * envelope
+      $('signal').appendChild(bar)
+    }
 
     async function init() {
-      S = await window.settings.get()
+      S = await api.get()
       applyI18n(S.uiLanguage)
       render()
+      showPanel('dictation')
       refreshCache()
+      if (S.modelProgress) progress(S.modelProgress)
     }
-
     function flash(id, text, isError) {
-      const el = document.getElementById(id)
+      const el = $(id || 'status')
       el.textContent = text
-      el.style.color = isError ? '#f87171' : '#4ade80'
-      if (!isError) setTimeout(() => { if (el.textContent === text) el.textContent = '' }, 1500)
+      el.className = isError ? 'error' : 'ok'
+      setTimeout(() => { if (el.textContent === text) el.textContent = '' }, isError ? 7000 : 1400)
     }
-
     async function save(key, value, statusId) {
-      const res = await window.settings.set(key, value)
+      const res = await api.set(key, value)
       S = res.settings
       if (res.error) flash(statusId, T(`settings.error.${res.error}`), true)
       else if (statusId) flash(statusId, T('status.saved'))
       render()
-      return !res.error
     }
 
-    // Fill every control from the snapshot S (also after each change, since
-    // main may have normalized or rejected a value).
+    let inputs = []
+    function fillMics() {
+      const mic = $('microphone')
+      mic.replaceChildren(new Option(T('settings.defaultMic'), ''))
+      for (const device of inputs) mic.add(new Option(device.label, device.deviceId))
+      if (S.microphone && !inputs.some(d => d.deviceId === S.microphone)) {
+        mic.add(new Option(T('settings.micMissing'), S.microphone))
+      }
+      mic.value = S.microphone
+    }
+    async function refreshInputs() {
+      // Only list devices the OS has already authorized. No microphone is
+      // opened while navigating settings.
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
+      inputs = devices.filter(d => d.kind === 'audioinput' && d.label && d.deviceId && d.deviceId !== 'default')
+      if (S) fillMics()
+    }
+    navigator.mediaDevices.addEventListener('devicechange', refreshInputs)
+    window.addEventListener('focus', async () => {
+      refreshInputs()
+      if (S) {
+        const fresh = await api.get()
+        S.accessibility = fresh.accessibility
+        $('no-paste').hidden = !S.autoPaste || S.accessibility
+      }
+    })
     function render() {
       const names = new Intl.DisplayNames([S.uiLanguage === 'german' ? 'de' : S.uiLanguage === 'french' ? 'fr' : 'en'], { type: 'language' })
       const lang = document.getElementById('language')
@@ -454,17 +237,49 @@
       }
       mode.value = S.aiMode
 
-      document.getElementById('voice-commands').checked = S.voiceCommands
-      const repl = document.getElementById('replacements')
-      if (document.activeElement !== repl) repl.value = S.replacements
-      document.getElementById('gpu').checked = S.gpu
-      const gpuStatus = document.getElementById('gpu-status')
-      gpuStatus.className = 'hint' + (S.gpuAutoDisabled ? ' warn' : '')
-      gpuStatus.textContent = S.gpuAutoDisabled
-        ? T('settings.gpu.autoDisabled')
-        : T('settings.gpu.device', { device: T(`settings.gpu.device.${S.device}`) })
-      document.getElementById('history').checked = S.history
-      document.getElementById('version').textContent = `SHOWhisper ${S.version}`
+
+      fillMics()
+      $('no-paste').hidden = !S.autoPaste || S.accessibility
+      $('voice-commands').checked = S.voiceCommands
+      $('auto-paste').checked = S.autoPaste
+      $('keep-history').checked = S.history
+      $('updates').checked = S.checkUpdates
+      $('gpu').checked = S.gpu
+      $('gpu-status').textContent = S.gpuAutoDisabled ? T('settings.gpu.autoDisabled')
+        : S.loadedModel ? T('settings.gpu.device', { device: T(`settings.gpu.device.${S.device}`) }) : ''
+      $('version').textContent = 'SHOWhisper  ' + S.version
+      $('terms').hidden = S.recommended === 'small'
+      for (const id of ['vocabulary', 'replacements']) {
+        if (document.activeElement !== $(id)) $(id).value = S[id]
+      }
+      $('active-name').textContent = S.labels[S.loadedModel || S.model].split(' · ')[0]
+      $('device').textContent = S.loadedModel
+        ? T('settings.ready') + '  ·  ' + T(`settings.gpu.device.${S.device}`)
+        : loading ? T('overlay.loading') : T('settings.noModel')
+      $('device').classList.toggle('ready', !!S.loadedModel)
+      $('model-hint').textContent = S.recommended === 'small' ? T('onb.model.text') : T('settings.modelHint')
+      $('model').replaceChildren()
+      for (const id of S.models) $('model').add(new Option(S.labels[id], id))
+      $('model').value = S.model
+      refreshButton()
+    }
+
+    function refreshButton() {
+      if (!S) return
+      const model = $('model').value
+      const active = model === S.loadedModel
+      const cached = cache.some(m => m.model === model && m.complete)
+      $('use-model').textContent = T(active ? 'settings.active' : cached ? 'settings.use' : 'onb.model.load')
+      $('use-model').disabled = active || loading
+      $('model').disabled = $('gpu').disabled = loading
+    }
+    $('model').onchange = refreshButton
+    $('use-model').onclick = async () => {
+      const wanted = $('model').value
+      const ok = await api.loadModel(wanted)
+      S = await api.get()
+      if (!ok && S.modelProgress?.status !== 'error') flash('status', T('settings.error.busy'), true)
+      render()
     }
 
     // ── Hotkey capture ────────────────────────────────────────────────────────
@@ -522,29 +337,86 @@
       const key = recordingKey
       document.getElementById(`hk-${key}`).classList.remove('recording')
       recordingKey = null
-      await save(key, acc, 'hk-status') // re-registers both hotkeys in main
+      try { await save(key, acc, 'hk-status') } finally { api.suspendHotkeys(false) }
     })
     window.addEventListener('blur', stopCapture)
     document.getElementById('hk-ai-off').addEventListener('click', () => { stopCapture(); save('hotkeyAi', '', 'hk-status') })
 
-    document.getElementById('ui-language').addEventListener('change', (e) => save('uiLanguage', e.target.value))
-    document.getElementById('ai-mode').addEventListener('change', (e) => save('aiMode', e.target.value))
-    document.getElementById('voice-commands').addEventListener('change', (e) => save('voiceCommands', e.target.checked))
-    document.getElementById('gpu').addEventListener('change', (e) => save('gpu', e.target.checked))
-    document.getElementById('history').addEventListener('change', (e) => save('history', e.target.checked))
-    document.getElementById('btn-clear-history').addEventListener('click', () => window.settings.clearHistory())
-    // Saved when the field loses focus (not per keystroke - each save re-parses).
-    document.getElementById('replacements').addEventListener('change', (e) => save('replacements', e.target.value, 'repl-status'))
 
-    // ── Model cache ───────────────────────────────────────────────────────────
+    for (const [id, key] of Object.entries({
+      language: 'language', 'ui-language': 'uiLanguage', microphone: 'microphone', 'ai-mode': 'aiMode',
+      'auto-paste': 'autoPaste', 'voice-commands': 'voiceCommands', gpu: 'gpu', updates: 'checkUpdates',
+      'keep-history': 'history', vocabulary: 'vocabulary', replacements: 'replacements',
+    })) {
+      $(id).addEventListener('change', async ({ target }) => {
+        if (key === 'history' && !target.checked && entries.length && !confirm(T('settings.clearConfirm'))) {
+          target.checked = true
+          return
+        }
+        await save(key, target.type === 'checkbox' ? target.checked : target.value, target.tagName === 'TEXTAREA' ? 'status' : null)
+        if (key === 'history') refreshHistory()
+      })
+    }
+
+    function renderHistory() {
+      const list = $('history-list')
+      list.replaceChildren()
+      $('history-actions').hidden = !S.history
+      if (!S.history) return
+      const query = $('search').value.toLocaleLowerCase().trim()
+      $('btn-clear-history').disabled = !entries.length
+      for (const { at, text } of entries) {
+        if (!text.toLocaleLowerCase().includes(query)) continue
+        const card = document.createElement('article')
+        card.className = 'card'
+        const row = document.createElement('div')
+        row.className = 'row'
+        const buttons = document.createElement('div')
+        buttons.className = 'actions'
+        const label = document.createElement('time')
+        label.textContent = new Date(at).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })
+        const copy = document.createElement('button')
+        copy.textContent = T('result.copy')
+        copy.onclick = () => {
+          api.copy(text)
+          copy.textContent = T('result.copied')
+          setTimeout(() => { copy.textContent = T('result.copy') }, 1200)
+        }
+        const del = document.createElement('button')
+        del.textContent = T('settings.delete')
+        del.className = 'danger'
+        del.onclick = () => api.remove(at)
+        buttons.append(copy, del)
+        row.append(label, buttons)
+        const content = document.createElement('p')
+        content.textContent = text
+        card.append(row, content)
+        list.append(card)
+      }
+      if (!list.childElementCount) list.textContent = T(entries.length ? 'settings.noHits' : 'menu.history.empty')
+    }
+    async function refreshHistory() {
+      entries = await api.history()
+      renderHistory()
+    }
+    $('search').oninput = renderHistory
+    $('btn-clear-history').onclick = () => { if (confirm(T('settings.clearConfirm'))) api.clearHistory() }
+    api.onHistory(() => {
+      entries = []
+      $('history-list').replaceChildren()
+      if (!$('history').hidden) refreshHistory()
+    })
+
     function formatBytes(n) {
       if (!n) return '0 MB'
       const gb = n / 1e9
-      if (gb >= 1) return gb.toFixed(2).replace('.', ',') + ' GB'
+      if (gb >= 1) return gb.toLocaleString(locale(), { maximumFractionDigits: 2 }) + ' GB'
       return Math.round(n / 1e6) + ' MB'
     }
 
     function renderCache(snap) {
+      cache = snap.models
+      refreshButton()
       document.getElementById('cache-total').textContent = T('cache.total', { size: formatBytes(snap.totalBytes) })
       const list = document.getElementById('cache-list')
       const deletable = snap.models.filter((m) => !m.locked).length
@@ -561,10 +433,10 @@
 
         const name = document.createElement('span')
         name.className = 'name'
-        name.textContent = m.model
+        name.textContent = m.label.split(' · ')[0]
         const prov = document.createElement('span')
         prov.className = 'prov'
-        prov.textContent = ' · ' + m.provider
+        prov.textContent = ' · ' + (m.provider === 'ggml' ? 'whisper.cpp' : m.provider)
         name.appendChild(prov)
 
         const size = document.createElement('span')
@@ -573,7 +445,7 @@
 
         const del = document.createElement('button')
         del.className = 'del'
-        del.textContent = '🗑'
+        del.textContent = m.locked ? T('settings.active') : T('settings.delete')
         if (m.locked) {
           del.disabled = true
           del.title = T('cache.activeModel')
@@ -599,50 +471,28 @@
       renderCache(await window.settings.cacheClear())
     })
 
-    window.settings.onProgress((data) => {
-      const section = document.getElementById('progress-section')
-      const fill    = document.getElementById('progress-bar-fill')
-      const pct     = document.getElementById('progress-pct')
-      const status  = document.getElementById('status')
-
-      if (data.status === 'progress') {
-        section.classList.add('visible')
-        const p = Math.round(data.progress)
-        fill.style.width    = `${p}%`
-        pct.textContent     = `${p}%`
-      }
-
-      if (data.status === 'ready') {
-        fill.style.width   = '100%'
-        pct.textContent    = '100%'
-        status.textContent = T('status.modelLoaded')
-        refreshCache() // show the freshly loaded model in the cache list
-        window.settings.get().then((snap) => { S = snap; render() }) // device may have changed
-        // Clear the transient status/progress after a moment; the settings
-        // window stays open (a download here is triggered from the tray menu,
-        // not by this window).
-        setTimeout(() => { section.classList.remove('visible'); status.textContent = '' }, 1500)
-      }
-
-      if (data.status === 'error') {
-        section.classList.remove('visible')
-        status.style.color     = '#f87171'
-        status.textContent     = T('status.error', { error: data.message || T('dialog.modelError.title') })
-      }
-    })
-
-    // Language is saved instantly on change (no model reload needed).
-    document.getElementById('language').addEventListener('change', (e) => save('language', e.target.value, 'lang-status'))
-
-    // The UI language changed (here or elsewhere): re-localize everything.
-    window.settings.onLanguageChanged(async (lang) => {
-      S = await window.settings.get()
-      applyI18n(lang)
+    async function progress(data) {
+      loading = data.status === 'loading' || data.status === 'progress'
+      $('progress-section').hidden = !loading
+      $('progress-pct').textContent = data.progress == null ? '' : Math.round(data.progress) + '%'
+      $('progress-bar-fill').style.width = (data.progress || 0) + '%'
+      refreshButton()
+      if (loading) return
+      if (data.status === 'error') flash('status', T('status.error', { error: data.message || T('dialog.modelError.title') }), true)
+      S = await api.get()
       render()
       refreshCache()
+    }
+    api.onProgress(progress)
+    api.onLanguageChanged(async lang => {
+      S = await api.get()
+      applyI18n(lang)
+      render()
+      if (!$('history').hidden) refreshHistory()
+      refreshCache()
     })
-
     init()
+    refreshInputs()
   </script>
 </body>
 </html>

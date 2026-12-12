@@ -237,7 +237,7 @@ describe('module shape', () => {
   it('exports exactly the documented API', () => {
     assert.deepEqual(Object.keys(audio).sort(), [
       'MAX_CHUNK_S', 'MIN_CHUNK_S', 'PAUSE_MS', 'SILENCE_AVG_ABS', 'TRIM_KEEP_MS', 'TRIM_PEAK_FLOOR',
-      'blockPeak', 'concat', 'isSilent', 'shouldCut', 'trimSilence',
+      'blockPeak', 'concat', 'isSilent', 'quietCut', 'shouldCut', 'trimSilence',
     ])
   })
 

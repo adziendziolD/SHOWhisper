@@ -2,7 +2,7 @@
   <img src="assets/icon.png" alt="SHOWhisper" width="128" height="128" />
   <h1>SHOWhisper</h1>
   <p><strong>Local, private voice dictation for macOS, Windows &amp; Linux.</strong></p>
-  <p>Press a hotkey, speak, and your words are transcribed on-device with Whisper and pasted into whatever app you're in. No cloud, no account, nothing leaves your machine.</p>
+  <p>Press a hotkey, speak, and your words are transcribed on-device with Whisper and pasted into whatever app you're in. Your audio and text are processed locally. No account is required.</p>
 
   <p>
     <a href="https://github.com/adziendziolD/SHOWhisper/releases/latest"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download-latest%20release-2ea44f?style=for-the-badge" alt="Download the latest release" height="40" /></a>
@@ -62,7 +62,10 @@ Honest notes for Linux:
 
 ### After installing
 
-Grant **Microphone** access (and on macOS **Accessibility** for auto-paste — see [Permissions](#permissions-macos)). The Whisper model (default `small`, ~450 MB) downloads on first launch; after that everything runs offline.
+1. Quit any earlier copy from the menu bar before starting a new build.
+2. Allow **Microphone** access. On macOS, **Accessibility** enables pasting at the cursor. Without it, use <kbd>⌘</kbd> <kbd>V</kbd> to paste the copied text yourself.
+3. Choose a language and [model](#models) in setup. After the first download you can dictate offline. On Apple Silicon the suggested model is Large v3 or Large v3 Turbo, depending on memory.
+4. Put the cursor in a text field. Press <kbd>⌥</kbd> <kbd>Space</kbd>, speak, then press the shortcut again. The menu bar icon opens settings, recent dictations and file transcription.
 
 ## Updating
 
@@ -72,23 +75,17 @@ Grant **Microphone** access (and on macOS **Accessibility** for auto-paste — s
 | **macOS** | You get a notification with a link to the new release. With Homebrew, run `brew upgrade --cask showhisper`; with the install script, simply run it again. |
 | **Linux .deb** | You get a notification with a link to the new release; install the new `.deb` the same way. |
 
-Update checks are a single anonymous request to GitHub for the latest release — nothing about you or your dictations is sent. Dismissing an update with **Later** keeps it quiet until the next version.
+On macOS, version checks are **off by default**. You can enable or disable them under **Settings → General**. The change applies on the next launch. When enabled, the app checks GitHub at startup and periodically. Audio and transcripts are never included in an update check.
 
 ## Features
 
-- 🎙️ **Global hotkey dictation** — press <kbd>⌥</kbd> <kbd>Space</kbd> to start, press again to stop. You see the text appear *while you speak*; the finished transcript is pasted at your cursor about a second after you stop. Hotkeys are configurable.
-- 🌍 **25 languages + auto-detect** — German, English, French, Spanish, Italian, Dutch, Polish, Japanese, Chinese, … or let Whisper detect the language per dictation.
-- 🧠 **Local AI actions** — press <kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> instead and a local LLM turns the dictation into a **summary**, a **polished text**, an **e-mail**, **bullet points** or an **English translation** before it's pasted. Runs fully offline via [node-llama-cpp](https://node-llama-cpp.withcat.ai/).
-- ✍️ **Voice commands & your own vocabulary** — say "new line" / "neue Zeile" or "new paragraph", and teach it names and terms with a simple replacement list.
-- 🕘 **History** — the last dictations are one click away in the tray menu, so nothing is lost when the paste lands in the wrong window.
-- 📁 **File transcription** — pick or drag in a media file (mp4, mov, mp3, m4a, wav …) and get a transcript in a result window, with an optional summary and copy/save.
-- 🔒 **Fully local & private** — transcription runs on-device via [Whisper](https://github.com/openai/whisper) (ONNX / [transformers.js](https://github.com/huggingface/transformers.js)), and summaries via a local GGUF model. Nothing leaves your computer.
-- 🪟 **Floating pill overlay** — a small, always-on-top capsule shows a live waveform while recording, progress while transcribing, and a ✓ when done. Drag it anywhere; its position is remembered.
-- 🍎 **Menubar app** — lives in the tray/menubar, no dock clutter. Pick your model from the menu.
-- ⚡ **Fast everywhere** — ~0.7 s per sentence with `small` on Apple Silicon; on Windows the Whisper encoder runs on the GPU (DirectML) with automatic CPU fallback.
-- 🧭 **Guided setup & self-updating** — a first-run assistant checks microphone/Accessibility permissions, downloads a model and lets you test the hotkey; updates install automatically on Windows/Linux AppImage and are announced on macOS.
-- 🧩 **Model choice** — from `tiny` (fast) to `large` (best quality), downloaded on demand and cached locally.
-- 💬 **Spoken quote markers** — say a marker phrase around direct speech and it becomes proper typographic quotes in your language (see below).
+- **Dictation in any app.** Choose a microphone in Settings once access is granted. Use a global shortcut or the menu bar to start and finish. The floating recorder shows elapsed time, input level and a live preview. Drag to move it, click ✓ to finish or × to discard.
+- **Recognition on Apple Silicon.** [whisper.cpp](https://github.com/ggml-org/whisper.cpp) runs the multilingual Large v3 models with Metal and [Silero VAD](https://github.com/snakers4/silero-vad). The model card shows the active device. CPU fallback is available.
+- **25 selectable languages and automatic detection.** Set the language of your speech independently of the German, English or French interface.
+- **Dictionary and voice commands.** Supply names and technical terms to the recognizer. Use spoken quotes, line breaks, paragraphs and automatic replacements.
+- **Local AI actions.** Summarize, polish, draft e-mail, extract bullet points or translate to English with a local GGUF model.
+- **Copy or paste.** You can turn off automatic insertion. Search, copy or delete any of the last 30 dictations in Settings. Disabling history clears the local history file.
+- **Files and subtitles.** Drag audio or video into the file window. Edit and save the text, generate a summary or export timed SRT and WebVTT subtitles with either native model.
 
 ## Dictating quotes
 
@@ -114,7 +111,9 @@ Say a layout command and it becomes a line break (can be switched off in **Setti
 | English  | “new line” | “new paragraph” |
 | French   | « nouvelle ligne », « à la ligne » | « nouveau paragraphe » |
 
-Whisper sometimes misspells names, products or jargon. In **Settings → Replacements** add one rule per line — `heard => correct`, e.g. `show whisper => SHOWhisper`. Rules match whole words, ignore case, and run last, after quotes and voice commands.
+Under **Settings → Dictionary**, enter names or technical terms one per line (up to 500 characters). Large v3 and Turbo receive these terms as recognition hints for dictation and files. A hint can improve spelling without forcing a particular result.
+
+Use the separate replacements field for explicit corrections, one `heard => correct` rule per line. For example, `show whisper => SHOWhisper`. These rules match whole words case-insensitively and apply after spoken quotes and layout commands in dictation.
 
 ## AI actions (summary, polish, e-mail, …)
 
@@ -128,7 +127,7 @@ Press <kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> (instead of <kbd>⌥</kbd> 
 | Bullet points | One idea per line |
 | Translate to English | Natural English translation |
 
-The **result** is pasted at your cursor while the **full transcript** is left on your clipboard.
+With automatic insertion, the **result** is pasted at your cursor and the **full transcript** stays on your clipboard. In copy-only mode the clipboard holds the result.
 
 The AI action runs fully offline. The first time you use it, a GGUF model is downloaded once (~2.5 GB) and cached under the app's user-data directory (`llm-cache`); after that it works with no network. The default model is [`Qwen3-4B-Instruct-2507`](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) (a current, multilingual, non-thinking instruct model). To use a different model, set the store key `llmModelUri` to any node-llama-cpp `hf:owner/repo:quant` URI or a local `.gguf` path.
 
@@ -138,7 +137,9 @@ The AI action runs fully offline. The first time you use it, a GGUF model is dow
 
 Choose **Transcribe file…** from the tray menu, or drag a media file onto the result window. The file is decoded with a bundled ffmpeg (so any common container/codec works — mp4, mov, mkv, webm, mp3, m4a, wav, …) and transcribed with Whisper. The result window shows the transcript with **Copy**, **Save…**, and a **Summarize** button (same local LLM as above).
 
-Files can use a **different (larger) Whisper model** than live dictation — pick it in the result window's model selector. Latency doesn't matter for files, so `medium`/`large` gives better accuracy. It's loaded only for the file and disposed afterwards, so your fast dictation model stays loaded and active. The choice is remembered separately (store key `fileModel`); changing it re-transcribes the current file.
+Choose a file model independently from the dictation model. Changing it re-transcribes the current file. A file job uses the worker exclusively. You can cancel it and resume dictation. The worker reloads the dictation model after a switch.
+
+Large v3 and Turbo stream the audio from ffmpeg in windows of up to two minutes and select a quiet point near each boundary. This bounds PCM memory even for long recordings. **Save** writes your current edited text. **SRT** and **WebVTT** use the original recognition segments with their timings and dictionary replacements. Review timestamps and proper names before publishing subtitles.
 
 ## Hotkeys
 
@@ -151,30 +152,19 @@ Both hotkeys are global (work in any app) and toggle: press once to start record
 
 Both combos can be changed in **Settings** (click the field, press the new combination); the AI hotkey can also be switched off. If a combo is taken by another app, SHOWhisper keeps the previous one and tells you.
 
-Not a hotkey, but handy: **drag the floating pill** to reposition it anywhere on screen — its position is remembered. Everything else (model choice, history, file transcription, settings, setup, diagnostics, quit) is in the **tray/menubar menu**.
-
 ## How it works
 
-```
-⌥Space ─► global shortcut (main process)
-               ├─ overlay pill: recording (live text) → transcribing → done
-               ├─ Web Audio (renderer): capture, cut into chunks at speech pauses,
-               │                         resample to 16 kHz mono PCM
-               ├─ inference worker (separate Node.js process): Whisper via
-               │     transformers.js / onnxruntime — each chunk while you speak
-               ├─ post-processing: quotes → voice commands → your replacements
-               │     (→ local LLM for the AI hotkey)
-               └─ clipboard + simulated ⌘V / Ctrl+V → paste into focused app
-```
+The app registers shortcuts through Electron’s `globalShortcut`. The recorder uses a 16 kHz mono AudioWorklet. Stopping flushes the last partial block, then releases the microphone.
 
-The hotkeys are registered through Electron's built-in `globalShortcut` (the OS hot-key API), so they never sit in the system-wide input path and can't stall keyboard or mouse input.
+For the native models a preview starts after about 2.4 seconds of continuous speech. Later previews include the phrase so far. The final pass works on the original samples, so previews cannot duplicate text. Longer phrases are committed on a pause or split near a quiet point at about 26 seconds. Silero filters non-speech before decoding.
 
-Inference runs in its own process under a bundled standalone Node.js runtime instead of inside Electron: Electron's allocator (PartitionAlloc) made the first transcription after a short idle stall for 20 s to over 2 minutes, while plain Node takes ~2 s every time. A crash in the native inference code only restarts that worker, never the app.
+A separate Node process handles media decoding, model changes and local AI. It communicates with a persistent whisper.cpp process over stdin and stdout on Apple Silicon. Audio stays in memory during dictation. The native engine warms up at load time. File transcription uses beam search and segment timestamps. The ONNX models use [Transformers.js](https://github.com/huggingface/transformers.js).
 
 ## Requirements
 
 - macOS 12+ on **Apple Silicon** (M1 or newer — Intel Macs aren't supported), Windows 10/11 (x64), or Linux x86_64 (X11 recommended, see the [Linux notes](#linux-x86_64))
-- [Node.js](https://nodejs.org/) 22+ and npm (for building from source)
+- [Node.js](https://nodejs.org/) 22+ and npm for building from source
+- On Apple Silicon, building from source also requires Xcode Command Line Tools and CMake 3.24 or newer. The packaged app includes the compiled engine, ffmpeg, Silero and the Node runtime.
 
 ### Permissions (macOS)
 
@@ -200,39 +190,33 @@ The `.dmg` is **ad-hoc signed but not notarized** (building a notarized release 
 
    After this one-time confirmation it launches like any other app.
 4. **Grant permissions** when prompted — **Microphone** (required) and, for auto-paste, **Accessibility** (see the table above).
-5. **First use downloads the models.** The Whisper model (default `small`, ~450 MB) downloads on first launch; the summarization model (~2.5 GB) downloads the first time you use <kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>Space</kbd>. Both are cached locally and afterwards everything runs offline.
-
-> **Why the warning?** Ad-hoc signing is what avoids the harder "app is damaged" rejection on Apple Silicon, but only full notarization removes the prompt entirely. The app is open source — you can also build it yourself (below).
+5. **Load a speech model** in setup. If you also use the AI action, its separate model downloads on first use (about 2.5 GB). Both are cached on the Mac.
 
 ## Getting started (from source)
 
 ```bash
 git clone https://github.com/adziendziolD/SHOWhisper.git
 cd SHOWhisper
-npm install
+npm ci
 npm run fetch-node   # standalone Node runtime for the inference worker
 npm start
 ```
 
-The first time you use a model it is downloaded (once) and cached under the app's user-data directory.
+On Apple Silicon, `npm start`, `npm run dev` and `npm run build` automatically build the helper. The first build fetches whisper.cpp v1.9.6 from a pinned archive and validates its SHA-256 and the bundled Silero v6.2.0 weights. Subsequent builds reuse `build/engine`.
 
 ## Models
 
-Choose in the tray menu. Larger models are more accurate (especially for German) but need more RAM and are slower.
+Use **Settings → Models** or the tray menu. Start with **Large v3** for detailed dictation on a Mac with at least 16 GB of memory. **Turbo** is useful for quicker feedback or a smaller memory footprint. Listen to a sample of your own recordings when choosing a model, especially for accents and specialist vocabulary.
 
-| Model     | Download | Per sentence¹ | Quality | Notes |
-|-----------|----------|---------------|---------|-------|
-| tiny      | 75 MB    | fastest       | ⚠️      | |
-| base      | 150 MB   | fast          | ✅      | |
-| small     | 450 MB   | ~0.7 s        | ✅✅    | default — good for most machines |
-| medium    | 1.5 GB   | ~2 s          | ✅✅✅  | needs ≥ 16 GB RAM |
-| large     | 3 GB     | slow          | 🏆      | best for file transcription |
+| Model | Runtime | Suggested use |
+|---|---|---|
+| [Whisper Large v3](https://huggingface.co/openai/whisper-large-v3) · 3.1 GB | whisper.cpp with Metal or CPU | Apple Silicon with 16 GB or more, file transcription |
+| [Whisper Large v3 Turbo](https://huggingface.co/openai/whisper-large-v3-turbo) · 1.6 GB | whisper.cpp with Metal or CPU | Low-latency dictation, Macs below 16 GB |
+| Tiny, Base, Small, Medium, Large v1 | ONNX | Existing profiles and cross-platform use. Small is the default on Windows and Linux. |
 
-¹ Measured on Apple Silicon (CPU) for a ~4 s chunk; text appears while you speak, so you only wait for the last chunk after stopping.
+The native downloads use pinned [GGML weights](https://huggingface.co/ggerganov/whisper.cpp) and support resuming. Size and SHA-256 are checked before a download becomes available. The Mac cache is under `~/Library/Application Support/SHOWhisper/model-cache/ggml`. ONNX models use a separate [Xenova](https://huggingface.co/Xenova) cache. The model manager shows sizes and can remove unused speech models.
 
-Default: `small`. Models are loaded from the public [`Xenova`](https://huggingface.co/Xenova) HuggingFace namespace, which hosts all five sizes and needs no access token. Pick the model in the tray menu.
-
-> **Languages:** 25 transcription languages plus automatic detection are selectable in **Settings**. The app UI itself is available in German, English and French.
+Profiles using Large v1 (`large`) switch once to Large v3 when its weights are already cached on the Mac. The matching file model follows that switch. All previous models remain selectable. Other existing selections are kept.
 
 ## Building installers
 
@@ -256,22 +240,7 @@ Releases are built by GitHub Actions (`.github/workflows/build.yml`) when a `v*`
 
 ### Code signing & notarization (macOS)
 
-The build is **ad-hoc signed** (`mac.identity: "-"` in `electron-builder.yml`), which needs no Apple Developer account. This is what keeps Apple Silicon from rejecting the app with the hard "app is damaged" error. It is **not** notarized, so on first launch Gatekeeper still shows "SHOWhisper cannot be verified". Recipients open it once via:
-
-- **right-click → Open** → *Open* in the dialog, or
-- **System Settings → Privacy & Security → Open Anyway**, or
-- `xattr -cr /Applications/SHOWhisper.app` in the Terminal.
-
-After that first confirmation it launches normally.
-
-For fully frictionless opening (no prompt at all) you need an [Apple Developer Program](https://developer.apple.com/programs/) membership and a *Developer ID Application* certificate, then set in `electron-builder.yml`:
-
-```yaml
-mac:
-  identity: "Developer ID Application: Your Name (TEAMID)"
-  hardenedRuntime: true
-  notarize: true   # needs APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID env vars
-```
+Local builds use an ad-hoc signature. The signing hook preserves `-` literally, even if a local development certificate contains a hyphen in its name. The default build is not notarized. To distribute a notarized build, configure a Developer ID signing identity, hardened runtime, entitlements and notarization credentials in your release environment.
 
 ## Development
 
@@ -281,23 +250,43 @@ npm run dev         # electron with NODE_ENV=development + devtools + verbose lo
 npm run lint        # eslint
 npm run typecheck   # tsc --noEmit (JSDoc-typed JS)
 npm test            # unit tests (node:test)
-npm run e2e         # macOS: end-to-end dictation test with synthesized speech
-                    # through a fake microphone (uses your cached models)
+npm run e2e         # macOS synthetic German and English dictation
+npm run e2e:media   # Apple Silicon file, cancellation, model switch and silence tests
 ```
 
-`SHOWhisper --smoke-test` (packaged app) loads every native module and exits 0/1 — CI runs it on all three platforms. `--e2e-dictation=<file.wav>` plays a WAV through Chromium's fake microphone into the real dictation path and prints the transcript instead of pasting.
+`SHOWhisper --smoke-test` loads the packaged dependencies, including the native helper and VAD on Apple Silicon. It exits with status 0 or 1.
 
-Verbose per-token / PCM diagnostics and transcript logging are only emitted in development mode — production builds keep logs minimal and never log the recognized text.
+The dictation test feeds synthetic speech from macOS `say` through a temporary MediaStream, the live AudioWorklet, IPC, recognition and post-processing. It uses a temporary profile with a shared speech-model cache, prints the result and leaves the clipboard unchanged. Test a physical microphone, global hotkey and insertion into a second app separately.
+
+The media test requires both native models in the cache. Set `TEST_LLM=1` to also exercise the default Qwen model. To test a packaged build from the project directory, set `APP` to the executable.
+
+```bash
+export APP="$PWD/dist/mac-arm64/SHOWhisper.app/Contents/MacOS/SHOWhisper"
+MODEL=large-v3-turbo bash scripts/e2e-mac.sh
+TEST_LLM=1 node scripts/e2e-media.js
+```
+
+Normal release builds omit dictation text from the log. Development and explicit dictation tests can log recognized text. Use synthetic or non-sensitive test audio.
+
+### Measuring German dictation quality
+
+Use the [German FLEURS test split](https://huggingface.co/datasets/google/fleurs/tree/main/data/de_de) (Google, CC BY 4.0). Put `test.tsv` and the extracted `test/` folder in one local directory. Run the following after building the helper and caching the desired model. The same `APP` variable selects the packaged engine.
+
+```bash
+node scripts/benchmark-mac.js /path/to/de_de
+MODEL=large-v3-turbo node scripts/benchmark-mac.js /path/to/de_de
+```
+
+The benchmark scores the first 32 matching WAVs of up to 26 seconds in filename order, with German selected. It compares recognized words to the original reference text after lowercasing, treating ß as ss and splitting on punctuation and whitespace. It reports word error rate (insertions, deletions and substitutions divided by reference word count) and elapsed recognition time, excluding startup and file decoding. This small sample of read speech is a regression check. Microphone conditions, accents and spontaneous conversation can produce different results.
 
 ## Roadmap
 
 - Linux arm64 builds
-- Neural voice-activity detection (Silero VAD) for chunking in noisy rooms
 - Push-to-talk (needs a key-up event; `globalShortcut` only reports key-down, and a global keyboard hook is deliberately avoided)
 
 ## Tech stack
 
-Electron (built-in `globalShortcut` for the hotkey) · [@huggingface/transformers](https://github.com/huggingface/transformers.js) (Whisper via ONNX) · [@nut-tree-fork/nut-js](https://github.com/nut-tree/nut.js) (paste simulation) · electron-store · electron-builder · electron-updater
+Electron · [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with Metal · Silero VAD · [node-llama-cpp](https://github.com/withcatai/node-llama-cpp) · ffmpeg · [@huggingface/transformers](https://github.com/huggingface/transformers.js) (Whisper via ONNX) · [@nut-tree-fork/nut-js](https://github.com/nut-tree/nut.js) (paste simulation) · electron-store · electron-builder · electron-updater
 
 ## License
 

@@ -22,7 +22,8 @@ function usedKeys() {
   }
   // Built from a variable at runtime:
   for (const m of AI_MODES) keys.add(`overlay.ai.${m}`).add(`settings.aiMode.${m}`)
-  for (const d of ['coreml', 'dml', 'cpu']) keys.add(`settings.gpu.device.${d}`)
+  for (const d of ['metal', 'coreml', 'dml', 'cpu']) keys.add(`settings.gpu.device.${d}`)
+  for (const status of ['empty', 'pasted', 'copied', 'failed', 'finish', 'discard']) keys.add(`overlay.${status}`)
   for (const p of ['darwin', 'win32', 'linux']) keys.add(`dialog.mic.hint.${p}`)
   for (const e of ['invalid', 'inUse', 'duplicate', 'unknown']) keys.add(`settings.error.${e}`)
   return keys

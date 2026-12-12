@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld('result', {
   setFileModel:      (m)    => ipcRenderer.invoke('result-set-file-model', m),
   cancel:            ()     => ipcRenderer.send('result-cancel'),
   summarize:         (text) => ipcRenderer.invoke('result-summarize', text),
-  save:              (text) => ipcRenderer.invoke('result-save', text),
+  save:              (text, format) => ipcRenderer.invoke('result-save', text, format),
   copy:              (text) => ipcRenderer.send('result-copy', text),
   openFile:          ()     => ipcRenderer.send('result-open-file'),
   // Resolve a dropped File to its filesystem path (Electron removed File.path;

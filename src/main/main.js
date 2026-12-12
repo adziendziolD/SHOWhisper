@@ -5,6 +5,9 @@ const { t, translations } = require('../shared/i18n')
 const { postprocessDictation, applyReplacements, parseReplacements, formatReplacements } = require('../shared/postprocess')
 const { TRANSCRIPTION_LANGUAGES, UI_LANGUAGES, isTranscriptionLanguage, defaultsForLocale } = require('../shared/languages')
 const { AI_MODES } = require('../shared/summarize')
+const { modelCatalog, isNativeModel, DEFAULT_LLM_URI } = require('../shared/models')
+const { isDownloaded } = require('./model-download')
+const { formatSubtitles } = require('../shared/subtitles')
 const elog = require('electron-log/main')
 
 const isDev = process.env.NODE_ENV === 'development'
@@ -13,15 +16,13 @@ const isDev = process.env.NODE_ENV === 'development'
 const isSmokeTest = process.argv.includes('--smoke-test')
 // `SHOWhisper --e2e-dictation=<file.wav>`: end-to-end test of the real
 // dictation path (overlay capture → chunking → worker → post-processing)
-// with Chromium's fake microphone playing the WAV. Prints the transcript
+// with a WAV as the Web Audio source. Prints the transcript
 // instead of pasting and exits. Model: env SHOWHISPER_E2E_MODEL (default tiny).
 const e2eAudio = process.argv.find((a) => a.startsWith('--e2e-dictation='))?.slice('--e2e-dictation='.length) || null
 // Separate profile for manual testing (fresh first-run setup etc.).
 if (process.env.SHOWHISPER_USER_DATA) app.setPath('userData', process.env.SHOWHISPER_USER_DATA)
 if (e2eAudio) {
-  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
-  app.commandLine.appendSwitch('use-fake-ui-for-media-stream')
-  app.commandLine.appendSwitch('use-file-for-fake-audio-capture', `${path.resolve(e2eAudio)}%noloop`)
+  app.commandLine.appendSwitch('disable-audio-output')
   if (process.env.SHOWHISPER_E2E_USER_DATA) app.setPath('userData', process.env.SHOWHISPER_E2E_USER_DATA)
 }
 
@@ -127,16 +128,23 @@ let modelReadyPromise = Promise.resolve(false) // resolves true once the model i
 let isRecording = false        // hotkey toggle state (⌥Space starts/stops recording)
 let dictationCount = 0         // >0 while a live-dictation flow (transcribe/summarize/paste) runs
 let lastToggleAt = 0           // debounce against globalShortcut key auto-repeat
-let loadedDevice = 'cpu'       // device of the dictation model ('coreml' | 'dml' | 'cpu')
-// All models load from the public Xenova HuggingFace namespace, which hosts all
-// five sizes and needs no access token.
-const PROVIDER = 'Xenova'
-const MODELS = ['tiny', 'base', 'small', 'medium', 'large']
-const MODEL_LABELS = { tiny: 'tiny (75 MB)', base: 'base (150 MB)', small: 'small (450 MB)', medium: 'medium (1.5 GB)', large: 'large (3 GB)' }
+let loadedDevice = 'cpu'
+const { models: MODELS, labels: MODEL_LABELS, recommended: DEFAULT_MODEL } =
+  modelCatalog(process.platform, process.arch, require('node:os').totalmem())
+const ENGINE_DIR = DEFAULT_MODEL === 'small' ? '' : (app.isPackaged
+  ? path.join(process.resourcesPath, 'engine')
+  : path.join(__dirname, '../../build/engine/bundle'))
+const loadingModels = new Set()
 
-// Default summarization model (see whisper-worker.js); override via the store
-// key 'llmModelUri' (any node-llama-cpp `hf:owner/repo:quant` URI or local path).
-const DEFAULT_LLM_URI = 'hf:unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M'
+function selectedModel() {
+  const value = store.get('model')
+  return typeof value === 'string' && MODELS.includes(value) ? value : DEFAULT_MODEL
+}
+
+function recognitionPrompt() {
+  const words = store.get('vocabulary', '')
+  return typeof words === 'string' ? words.trim().replace(/\s*\n\s*/g, ', ').slice(0, 500) : ''
+}
 
 // Cache in the home directory, not in node_modules
 const MODEL_CACHE_DIR = path.join(app.getPath('userData'), 'model-cache')
@@ -233,7 +241,7 @@ function spawnWorker() {
   worker.stderr?.on('data', (d) => { const s = d.toString().trimEnd(); if (s) elog.error('[worker]', s) })
   // Messages are queued until the child has spawned, and ordering is
   // preserved - so init is always the first message the worker sees.
-  sendToWorker({ type: 'init', cacheDir: MODEL_CACHE_DIR, llmCacheDir: LLM_CACHE_DIR, isDev, gpu: gpuEnabled() })
+  sendToWorker({ type: 'init', cacheDir: MODEL_CACHE_DIR, llmCacheDir: LLM_CACHE_DIR, engineDir: ENGINE_DIR, isDev, gpu: gpuEnabled(), metal: metalEnabled() })
   // Events of a worker that has already been replaced (e.g. spawn error +
   // late exit) must not tear down its successor.
   const w = worker
@@ -281,7 +289,7 @@ function handleWorkerMessage(msg) {
     // Download/load progress of any model (dictation, temp file model, LLM).
     if (msg.data?.status === 'progress') updateTrayLabel(`${msg.model} ${msg.data.progress}%`)
     else if (msg.data?.status === 'ready') updateTrayLabel(null)
-    sendModelProgress(msg.data)
+    sendModelProgress({ ...msg.data, model: msg.model })
   }
 }
 
@@ -289,6 +297,11 @@ function handleWorkerMessage(msg) {
 // switched on (the CPU is as fast there, see buildWhisperPipeline). Off after
 // a DirectML driver crashed the worker (see handleWorkerExit).
 const GPU_DEFAULT = process.platform === 'win32'
+// The legacy CoreML switch defaults to off. Metal is independent and on
+// by default, including for users who disabled CoreML on an old install.
+function metalEnabled() {
+  return !store || store.get('metal', true) !== false
+}
 function gpuSetting() {
   return store ? store.get('gpu', GPU_DEFAULT) === true : GPU_DEFAULT
 }
@@ -350,8 +363,11 @@ function handleWorkerExit(code) {
     return
   }
   spawnWorker()
-  // Reload the dictation model so the next hotkey press works again.
-  loadModel(/** @type {string} */ (store.get('model', 'small')))
+  // Let any failed load release its lock before retrying. Do not start a
+  // download on behalf of someone who is still choosing a model in setup.
+  setImmediate(() => {
+    if (!quitting && store.get('onboarded', false)) loadModel(selectedModel())
+  })
 }
 
 /**
@@ -374,19 +390,19 @@ function workerRequest(type, payload = {}, { onProgress } = {}) {
 // ── Overlay Window ────────────────────────────────────────────────────────────
 
 function createOverlay() {
-  const { width, height } = screen.getPrimaryDisplay().workAreaSize
-  const savedPos = /** @type {{ x: number, y: number }} */ (store.get('overlayPosition', {
-    x: Math.round(width / 2 - 175),
-    y: height - 120,
-  }))
+  const { x, y, width, height } = screen.getPrimaryDisplay().workArea
+  const savedPos = /** @type {{ x: number, y: number }} */ (store.get('overlayPosition'))
+  const visible = savedPos && screen.getAllDisplays().some(({ workArea: a }) =>
+    savedPos.x >= a.x && savedPos.x + 380 <= a.x + a.width &&
+    savedPos.y >= a.y && savedPos.y + 116 <= a.y + a.height)
 
   overlayReady = false
   overlayWindow = new BrowserWindow({
-    x: savedPos.x,
-    y: savedPos.y,
-    width: 350,
-    // 72 px pill + the live-transcript line shown while recording
-    height: 108,
+    x: visible ? savedPos.x : Math.round(x + width / 2 - 190),
+    y: visible ? savedPos.y : y + height - 138,
+    width: 380,
+    height: 116,
+    focusable: false,
     transparent: true,
     frame: false,
     alwaysOnTop: true,
@@ -400,6 +416,10 @@ function createOverlay() {
     },
   })
 
+  if (process.platform === 'darwin') {
+    overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+    overlayWindow.setAlwaysOnTop(true, 'floating')
+  }
   overlayWindow.loadFile(path.join(__dirname, '../renderer/overlay.html'))
   // Recording runs in this renderer - in the e2e run, its console is the only
   // window into capture/chunking problems.
@@ -470,9 +490,13 @@ ipcMain.on('overlay-ready', () => {
  * @returns {Promise<boolean>}
  */
 function loadModel(modelName) {
+  if (!MODELS.includes(modelName)) return Promise.resolve(false)
+  if (loadingModels.has(modelName)) return modelReadyPromise
+  loadingModels.add(modelName)
   loadingCount++
   updateAppNapBlocker()
   updateTrayLabel(tr('tray.loading', { model: modelName }))
+  sendModelProgress({ status: 'loading', model: modelName })
   overlayWindow?.showInactive()
 
   modelReadyPromise = (async () => {
@@ -482,6 +506,7 @@ function loadModel(modelName) {
       loadedDevice = res.device || 'cpu'
       log(`Dictation model ${loadedModel} on ${loadedDevice}`)
       store.set('model', modelName)
+      if (ENGINE_DIR && !store.has('modelSelectionVersion')) store.set('modelSelectionVersion', 1)
       updateTrayLabel(null)
       buildTrayMenu()
       sendModelProgress({ status: 'ready' })
@@ -491,33 +516,28 @@ function loadModel(modelName) {
       return true
     } catch (err) {
       logErr('Model load error:', errMsg(err))
-      updateTrayLabel(tr('tray.loadError'))
+      updateTrayLabel(loadedModel ? null : tr('tray.loadError'))
 
-      // Delete the corrupt cache so the next attempt downloads fresh - but not
-      // when the worker process died (a crash says nothing about the files).
-      if (!(/** @type {any} */ (err)?.workerExit)) {
-        const corruptPath = path.join(MODEL_CACHE_DIR, PROVIDER, `whisper-${modelName}`)
-        if (fs.existsSync(corruptPath)) {
-          fs.rmSync(corruptPath, { recursive: true, force: true })
-          log('Deleted corrupt cache:', corruptPath)
-        }
-      }
-
+      // Network failures, insufficient RAM and driver errors say nothing
+      // about cache integrity. Keep the last working model and resumable files.
+      buildTrayMenu()
       sendModelProgress({ status: 'error', message: errMsg(err) })
       if (!isRecording && dictationCount === 0) overlayWindow?.hide()
 
       // The tray tooltip alone is easily missed (e.g. when selecting via the
       // tray menu instead of the settings) - only show a dialog when the
       // settings are NOT currently open (they show the error themselves).
-      if (!settingsWindow || settingsWindow.isDestroyed()) {
+      if (!e2eAudio && !settingsWindow && !onboardingWindow) {
         dialog.showErrorBox(
           tr('dialog.modelError.title'),
-          tr('dialog.modelError.body', { model: `${PROVIDER}/whisper-${modelName}`, error: errMsg(err) })
+          tr('dialog.modelError.body', { model: MODEL_LABELS[modelName], error: errMsg(err) })
         )
       }
       return false
     } finally {
       loadingCount--
+      loadingModels.delete(modelName)
+      updateAppNapBlocker()
     }
   })()
   return modelReadyPromise
@@ -540,9 +560,9 @@ const MEDIA_EXTENSIONS = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4a', 'mp3', 'wav
 
 function createResultWindow() {
   resultWindow = new BrowserWindow({
-    width: 620,
-    height: 560,
-    minWidth: 420,
+    width: 700,
+    height: 592,
+    minWidth: 520,
     minHeight: 360,
     show: false,
     title: 'SHOWhisper',
@@ -552,9 +572,12 @@ function createResultWindow() {
     },
   })
   resultWindow.loadFile(path.join(__dirname, '../renderer/result.html'))
-  resultWindow.once('ready-to-show', () => resultWindow?.show())
+  resultWindow.once('ready-to-show', () => { if (!captureUiDir) resultWindow?.show() })
   if (isDev) resultWindow.webContents.openDevTools({ mode: 'detach' })
-  resultWindow.on('closed', () => { resultWindow = null; lastFileStatus = null })
+  resultWindow.on('closed', () => {
+    resultWindow = null
+    if (!fileJobRunning) { lastFileStatus = null; lastFilePath = null }
+  })
 }
 
 function openResultWindow() {
@@ -580,8 +603,8 @@ function sendFileStatus(data) {
 // dictation model (store 'model') so a big, slow model can be used for files
 // without slowing dictation. Defaults to the dictation model until changed.
 function getFileModel() {
-  const m = /** @type {string} */ (store.get('fileModel', store.get('model', 'small')))
-  return MODELS.includes(m) ? m : 'small'
+  const m = /** @type {string} */ (store.get('fileModel', selectedModel()))
+  return MODELS.includes(m) ? m : selectedModel()
 }
 
 // Orchestrate: open/focus the result window, then let the worker decode +
@@ -609,19 +632,19 @@ async function transcribeFileFlow(filePath) {
   const model = getFileModel()
   sendFileStatus({ status: 'transcribing', name: path.basename(filePath), model, progress: 0 })
   try {
-    // If the file model is the dictation model and that's still loading, wait
-    // for the load instead of racing it with a second pipeline build.
-    if (model === store.get('model', 'small')) await modelReadyPromise
     const res = await workerRequest('transcribe-file', {
       filePath,
       model,
       language: transcriptionLanguage(),
+      prompt: recognitionPrompt(),
     }, {
       onProgress: (p) => sendFileStatus({ status: 'progress', progress: p.pct, chunk: p.chunk, totalChunks: p.totalChunks }),
     })
-    const transcript = applyReplacements(res.text, getReplacements())
+    const rules = getReplacements()
+    const transcript = applyReplacements(res.text, rules)
+    const segments = res.segments?.map(s => ({ ...s, text: applyReplacements(s.text, rules) }))
     log(isDev ? `File transcription: "${transcript}"` : `File transcription done (${transcript.length} chars)`)
-    sendFileStatus({ status: 'done', name: path.basename(filePath), transcript, model })
+    sendFileStatus({ status: 'done', name: path.basename(filePath), transcript, model, segments, language: res.language })
   } catch (err) {
     if (/** @type {any} */ (err)?.cancelled) {
       log('File transcription cancelled')
@@ -633,6 +656,8 @@ async function transcribeFileFlow(filePath) {
   } finally {
     fileJobRunning = false
     fileBusyNotified = false
+    if (lastModelProgress?.status === 'progress' && lastModelProgress.model === model) sendModelProgress({ status: 'ready' })
+    updateAppNapBlocker()
     updateTrayLabel(null)
   }
 }
@@ -658,7 +683,7 @@ ipcMain.on('result-drop-file', (_e, filePath) => {
   if (typeof filePath !== 'string') return
   const ext = path.extname(filePath).slice(1).toLowerCase()
   if (!MEDIA_EXTENSIONS.includes(ext)) {
-    sendFileStatus({ status: 'error', message: tr('result.unsupported') })
+    sendFileStatus({ status: 'busy', message: tr('result.unsupported') })
     return
   }
   transcribeFileFlow(filePath)
@@ -684,7 +709,8 @@ ipcMain.handle('result-config', () => ({
 // Even a "tiny" model is tens of MB, so a small threshold reliably tells an
 // uncached/partial folder from a real one.
 function isModelCached(model) {
-  const dir = safeModelDir(PROVIDER, model)
+  if (isNativeModel(model)) return isDownloaded(MODEL_CACHE_DIR, model)
+  const dir = safeModelDir('Xenova', model)
   if (!dir || !fs.existsSync(dir)) return false
   return getDirSize(dir) > 5_000_000
 }
@@ -693,6 +719,8 @@ function isModelCached(model) {
 // the next transcription. Progress shows in the overlay pill; the worker
 // disposes the pipeline right after - we only want to warm the on-disk cache.
 async function preloadFileModel(model) {
+  if (loadingModels.has(model)) return
+  loadingModels.add(model)
   overlayWindow?.showInactive()
   updateTrayLabel(tr('tray.loading', { model }))
   try {
@@ -702,6 +730,7 @@ async function preloadFileModel(model) {
     logErr('File model preload error:', errMsg(err))
     sendModelProgress({ status: 'error', message: errMsg(err) })
   } finally {
+    loadingModels.delete(model)
     updateTrayLabel(null)
     setTimeout(() => { if (!isRecording && dictationCount === 0) overlayWindow?.hide() }, 500)
   }
@@ -711,7 +740,7 @@ async function preloadFileModel(model) {
 // for confirmation first (the download can be large). Returns the model that is
 // now in effect, so the renderer can revert its dropdown if the user declined.
 ipcMain.handle('result-set-file-model', async (_e, model) => {
-  if (!MODELS.includes(model)) return getFileModel()
+  if (fileJobRunning || !MODELS.includes(model)) return getFileModel()
 
   if (!isModelCached(model)) {
     const opts = /** @type {import('electron').MessageBoxOptions} */ ({
@@ -745,17 +774,23 @@ ipcMain.on('result-copy', (_e, text) => {
 })
 
 ipcMain.handle('result-summarize', async (_e, text) => {
-  return summarizeText(String(text || ''), transcriptionLanguage())
+  return summarizeText(String(text || ''), lastFileStatus?.language || transcriptionLanguage())
 })
 
-ipcMain.handle('result-save', async (_e, text) => {
+ipcMain.handle('result-save', async (_e, text, format = 'txt') => {
+  if (!['txt', 'srt', 'vtt'].includes(format)) return false
+  if (format !== 'txt') {
+    if (!lastFileStatus?.segments?.length) return false
+    text = formatSubtitles(lastFileStatus.segments, format)
+  }
+  const name = lastFilePath ? path.parse(lastFilePath).name : 'SHOWhisper'
   const res = await dialog.showSaveDialog({
-    defaultPath: 'transkript.txt',
-    filters: [{ name: 'Text', extensions: ['txt'] }],
+    defaultPath: `${name}.${format}`,
+    filters: [{ name: format.toUpperCase(), extensions: [format] }],
   })
   if (res.canceled || !res.filePath) return false
   fs.writeFileSync(res.filePath, String(text || ''), 'utf8')
-  log('Transcript saved:', res.filePath)
+  log('Transcript saved', format)
   return true
 })
 
@@ -768,14 +803,13 @@ function openSettings() {
   }
 
   settingsWindow = new BrowserWindow({
-    width: 440,
-    height: 600,
-    // Size given as content (not outer frame) size, so the height the renderer
-    // reports maps 1:1 to setContentSize (see 'settings-resize').
-    useContentSize: true,
-    resizable: false,
+    width: 812,
+    height: 630,
+    minWidth: 720,
+    minHeight: 490,
     show: false,
-    titleBarStyle: 'default',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    title: 'SHOWhisper',
     webPreferences: {
       preload: path.join(__dirname, '../preload/settings-preload.js'),
       contextIsolation: true,
@@ -783,11 +817,12 @@ function openSettings() {
   })
 
   settingsWindow.loadFile(path.join(__dirname, '../renderer/settings.html'))
-  // Wait for the renderer's first height report before showing, so the window
-  // never flashes at the wrong size.
-  settingsWindow.once('ready-to-show', () => settingsWindow?.show())
+  settingsWindow.once('ready-to-show', () => { if (!captureUiDir) settingsWindow?.show() })
   if (isDev) settingsWindow.webContents.openDevTools({ mode: 'detach' })
-  settingsWindow.on('closed', () => { settingsWindow = null })
+  settingsWindow.on('closed', () => {
+    settingsWindow = null
+    if (!quitting && !captureUiDir) registerHotkeys()
+  })
 }
 
 // ── First-run setup (onboarding) ───────────────────────────────────────────────
@@ -798,9 +833,10 @@ function openSettings() {
 function openOnboarding() {
   if (onboardingWindow && !onboardingWindow.isDestroyed()) { onboardingWindow.focus(); return }
   onboardingWindow = new BrowserWindow({
-    width: 520,
-    height: 770,
-    resizable: false,
+    width: 570,
+    height: Math.min(780, screen.getPrimaryDisplay().workAreaSize.height - 30),
+    minWidth: 480,
+    minHeight: 450,
     show: false,
     title: 'SHOWhisper',
     webPreferences: {
@@ -809,12 +845,10 @@ function openOnboarding() {
     },
   })
   onboardingWindow.loadFile(path.join(__dirname, '../renderer/onboarding.html'))
-  onboardingWindow.once('ready-to-show', () => { onboardingWindow?.show(); onboardingWindow?.focus() })
+  onboardingWindow.once('ready-to-show', () => { if (!captureUiDir) { onboardingWindow?.show(); onboardingWindow?.focus() } })
   if (isDev) onboardingWindow.webContents.openDevTools({ mode: 'detach' })
   onboardingWindow.on('closed', () => {
     onboardingWindow = null
-    // Closed without picking a model: load the default, so the hotkey works.
-    if (!loadedModel && loadingCount === 0) loadModel(/** @type {string} */ (store.get('model', 'small')))
   })
 }
 
@@ -830,9 +864,10 @@ function permissionStatus() {
 
 ipcMain.handle('onboarding-status', () => ({
   ...permissionStatus(),
-  models: MODELS.filter((m) => m !== 'large'), // large is for file transcription, too slow live
+  models: MODELS.filter((m) => m !== 'large' || selectedModel() === m),
+  recommended: DEFAULT_MODEL,
   labels: MODEL_LABELS,
-  model: store.get('model', 'small'),
+  model: selectedModel(),
   loadedModel,
   loading: loadingCount > 0,
   cached: MODELS.filter((m) => isModelCached(m)),
@@ -862,7 +897,7 @@ ipcMain.on('onboarding-open-privacy', (_e, what) => {
 })
 
 ipcMain.handle('onboarding-load-model', async (_e, model) => {
-  if (!MODELS.includes(model)) return false
+  if (!MODELS.includes(model) || dictationCount || fileJobRunning || loadingModels.size) return false
   return loadModel(model)
 })
 
@@ -872,20 +907,8 @@ ipcMain.on('onboarding-done', () => {
   onboardingWindow?.close()
 })
 
-// The settings content height is dynamic: the cache list grows with the number
-// of cached models, and the download progress box appears/disappears. A fixed
-// window height either cut off the cache list or left dead space. The renderer
-// reports its rendered height (see settings.html) and we size the window to fit,
-// clamped to the screen so a very long list falls back to scrolling.
-ipcMain.on('settings-resize', (_e, height) => {
-  if (!settingsWindow || settingsWindow.isDestroyed()) return
-  const h = Math.round(height)
-  if (!Number.isFinite(h) || h <= 0) return
-  const { height: screenH } = screen.getPrimaryDisplay().workAreaSize
-  const clamped = Math.max(200, Math.min(h, screenH - 40))
-  const [w, currentH] = settingsWindow.getContentSize()
-  if (currentH !== clamped) settingsWindow.setContentSize(w, clamped)
-})
+ipcMain.on('settings-file', openResultWindow)
+ipcMain.on('settings-setup', openOnboarding)
 
 // Transcription language is a per-transcribe option, not baked into the loaded
 // model - so save it instantly on change, no model reload needed.
@@ -928,6 +951,12 @@ function getAiMode() {
   return typeof m === 'string' && AI_MODES.includes(m) ? m : 'summarize'
 }
 
+// On Mac, the two bundled-runtime models can start fully offline. Let the
+// user opt into the periodic GitHub version check separately.
+function checkUpdatesEnabled() {
+  return store.get('checkUpdates', process.platform !== 'darwin') === true
+}
+
 function settingsSnapshot() {
   return {
     language: transcriptionLanguage(),
@@ -941,7 +970,19 @@ function settingsSnapshot() {
     hotkeyStatus: { ...hotkeyStatus },
     aiMode: getAiMode(),
     aiModes: AI_MODES,
-    gpu: gpuSetting(),
+    models: MODELS,
+    labels: MODEL_LABELS,
+    recommended: DEFAULT_MODEL,
+    model: selectedModel(),
+    loadedModel,
+    native: isNativeModel(selectedModel()),
+    modelProgress: lastModelProgress,
+    gpu: isNativeModel(selectedModel()) ? metalEnabled() : gpuSetting(),
+    vocabulary: store.get('vocabulary', ''),
+    microphone: store.get('microphone', ''),
+    autoPaste: store.get('autoPaste', true) !== false,
+    accessibility: permissionStatus().accessibility,
+    checkUpdates: checkUpdatesEnabled(),
     gpuAutoDisabled: store.get('gpuAutoDisabled', false) === true,
     device: loadedDevice,
     voiceCommands: store.get('voiceCommands', true) !== false,
@@ -974,13 +1015,21 @@ function applySetting(key, value) {
       return null
     case 'gpu':
       if (typeof value !== 'boolean') return 'invalid'
-      store.set('gpu', value)
+      if (dictationCount || fileJobRunning || loadingModels.size) return 'busy'
+      store.set(isNativeModel(selectedModel()) ? 'metal' : 'gpu', value)
       if (value) store.delete('gpuAutoDisabled') // explicit opt-in: try again
-      sendToWorker({ type: 'config', gpu: gpuEnabled() })
+      sendToWorker({ type: 'config', gpu: gpuEnabled(), metal: metalEnabled() })
       // Rebuild the dictation pipeline on the new device (queued behind any
       // running transcription on the worker).
       if (loadedModel) loadModel(loadedModel)
       return null
+    case 'microphone':
+    case 'vocabulary':
+      if (typeof value !== 'string' || value.length > 500) return 'invalid'
+      store.set(key, value)
+      return null
+    case 'checkUpdates':
+    case 'autoPaste':
     case 'voiceCommands':
     case 'history':
       if (typeof value !== 'boolean') return 'invalid'
@@ -1011,6 +1060,10 @@ ipcMain.on('hotkeys-suspend', (_e, suspend) => {
 })
 
 ipcMain.on('history-clear', () => clearHistory())
+ipcMain.handle('history-list', () => store.get('history', true) ? readHistory() : [])
+ipcMain.on('history-remove', (_e, at) => {
+  if (typeof at === 'number') writeHistory(readHistory().filter(entry => entry.at !== at))
+})
 
 // ── Dictation history ──────────────────────────────────────────────────────────
 // The last few pasted texts, so nothing is lost when auto-paste lands in the
@@ -1031,24 +1084,29 @@ function readHistory() {
 
 function addHistory(text) {
   if (!text || store.get('history', true) === false) return
-  const h = [{ at: Date.now(), text }, ...readHistory()].slice(0, HISTORY_MAX)
+  writeHistory([{ at: Date.now(), text }, ...readHistory()].slice(0, HISTORY_MAX))
+}
+
+function writeHistory(h) {
   try {
     // Write + rename: a crash mid-write never leaves a truncated file.
-    fs.writeFileSync(`${HISTORY_FILE}.tmp`, JSON.stringify(h), 'utf8')
+    fs.writeFileSync(`${HISTORY_FILE}.tmp`, JSON.stringify(h), { mode: 0o600 })
     fs.renameSync(`${HISTORY_FILE}.tmp`, HISTORY_FILE)
   } catch (err) {
     logErr('History write failed:', errMsg(err))
   }
   buildTrayMenu()
+  settingsWindow?.webContents.send('history-changed')
 }
 
 function clearHistory() {
   try { fs.rmSync(HISTORY_FILE, { force: true }) } catch (err) { logErr('History clear failed:', errMsg(err)) }
   buildTrayMenu()
+  settingsWindow?.webContents.send('history-changed')
 }
 
 function historyMenu() {
-  const entries = readHistory().slice(0, 10)
+  const entries = store.get('history', true) ? readHistory().slice(0, 10) : []
   /** @type {import('electron').MenuItemConstructorOptions[]} */
   const items = entries.map((e) => {
     const time = new Date(e.at).toLocaleTimeString(app.getLocale(), { hour: '2-digit', minute: '2-digit' })
@@ -1089,7 +1147,7 @@ async function exportDiagnostics() {
     device: loadedDevice,
     accessibility: process.platform === 'darwin' ? systemPreferences.isTrustedAccessibilityClient(false) : 'n/a',
     microphone: process.platform === 'linux' ? 'n/a' : systemPreferences.getMediaAccessStatus('microphone'),
-    settings: { ...settings, languages: undefined, replacements: `${getReplacements().length} rules` },
+    settings: { ...settings, languages: undefined, vocabulary: undefined, microphone: undefined, modelProgress: undefined, replacements: `${getReplacements().length} rules` },
     cache: listCachedModels().map((m) => `${m.provider}/${m.model} ${Math.round(m.sizeBytes / 1e6)} MB`),
   }
   const logPath = elog.transports.file.getFile()?.path
@@ -1127,9 +1185,8 @@ function getDirSize(dir) {
 // deletable (would force a re-download on the next dictation, or corrupt an
 // in-progress download).
 function isModelLocked(provider, model) {
-  return provider === PROVIDER &&
-         model === store.get('model', 'small') &&
-         (loadedModel !== null || loadingCount > 0)
+  return provider === (isNativeModel(model) ? 'ggml' : 'Xenova') &&
+    (model === loadedModel || loadingModels.has(model) || (fileJobRunning && model === getFileModel()))
 }
 
 function listCachedModels() {
@@ -1151,6 +1208,7 @@ function listCachedModels() {
         label: MODEL_LABELS[model] || model,
         sizeBytes: getDirSize(path.join(provDir, entry.name)),
         locked: isModelLocked(prov.name, model),
+        complete: isModelCached(model),
       })
     }
   }
@@ -1224,7 +1282,7 @@ ipcMain.on('cache-open', () => {
 // chunk for an unknown/abandoned id is simply ignored.
 /**
  * @typedef {{ text: string, summarizeMode: boolean, language: string,
- *             detectedLanguage: string | null,
+ *             detectedLanguage: string | null, prompt: string, previewing: boolean, failed: boolean,
  *             tail: Promise<void>, finalizing: boolean }} LiveSession
  */
 /** @type {Map<number, LiveSession>} */
@@ -1251,10 +1309,36 @@ function abandonLiveSessions(id) {
   }
 }
 
-ipcMain.on('dictation-chunk', (_event, { id, pcm, final }) => {
+ipcMain.on('recording-control', (_event, { id, cancel }) => {
+  if (id !== currentDictationId || !isRecording) return
+  isRecording = false
+  setTrayRecording(false)
+  overlayWindow?.webContents.send('stop-recording', !!cancel)
+  if (cancel) {
+    abandonLiveSessions(id)
+    overlayWindow?.hide()
+    updateAppNapBlocker()
+  }
+})
+
+ipcMain.on('dictation-chunk', (_event, { id, pcm, final, preview }) => {
   const session = liveSessions.get(id)
   if (!session || session.finalizing) return
   if (e2eAudio) log(`E2E chunk: ${(pcm.length / 16000).toFixed(2)}s${final ? ' (final)' : ''}`)
+
+  if (preview) {
+    // Drop speculative work under load. A preview never changes committed
+    // text, the AI input, the clipboard or the language of a session.
+    if (!isRecording || session.previewing || !loadedModel || loadingCount) return
+    session.previewing = true
+    workerRequest('transcribe', { pcm, language: session.language, sessionKey: id, prompt: session.prompt, preview: true })
+      .then(res => {
+        if (isRecording && res.text && liveSessions.has(id)) sendDictationStatus(id, 'live-text', `${session.text} ${res.text}`.trim())
+      })
+      .catch(err => logErr('Live preview failed:', errMsg(err)))
+      .finally(() => { session.previewing = false })
+    return
+  }
 
   if (pcm.length > 0) {
     // Catch right here, not via `tail`: the request may fail while earlier
@@ -1262,8 +1346,8 @@ ipcMain.on('dictation-chunk', (_event, { id, pcm, final }) => {
     // only loses its words - the dictation itself still finishes.
     // sessionKey: with 'auto', the worker detects the language on the first
     // chunk and keeps it for the rest of this dictation.
-    const req = workerRequest('transcribe', { pcm, language: session.language, maxNewTokens: 440, applyMarkers: false, sessionKey: id })
-      .catch((err) => { logErr('Live transcription error:', errMsg(err)); return { text: '', language: null } })
+    const req = workerRequest('transcribe', { pcm, language: session.language, maxNewTokens: 440, applyMarkers: false, sessionKey: id, prompt: session.prompt })
+      .catch((err) => { session.failed = true; logErr('Live transcription error:', errMsg(err)); return { text: '', language: null } })
     session.tail = session.tail.then(() => req).then((res) => {
       if (res.language && !session.detectedLanguage) session.detectedLanguage = res.language
       if (!res.text) return
@@ -1299,7 +1383,7 @@ async function finalizeDictation(id, session) {
   // pasting the raw transcript (dictation must never be lost).
   let toPaste = transcript
   let summarized = false
-  if (session.summarizeMode && transcript) {
+  if (session.summarizeMode && transcript && !session.failed) {
     const mode = getAiMode()
     sendDictationStatus(id, 'summarizing', mode)
     try {
@@ -1313,22 +1397,26 @@ async function finalizeDictation(id, session) {
 
   if (e2eAudio) {
     console.log(`E2E TRANSCRIPT: ${JSON.stringify(toPaste)} (language: ${language})`)
-    app.exit(toPaste ? 0 : 1)
+    app.exit(toPaste && !session.failed ? 0 : 1)
     return
   }
 
+  let outcome = session.failed ? 'failed' : 'empty'
   try {
     if (toPaste) {
-      const prev = snapshotClipboard()
+      const isMac = process.platform === 'darwin'
+      const paste = !session.failed && store.get('autoPaste', true) !== false &&
+        (!isMac || systemPreferences.isTrustedAccessibilityClient(false))
+      const prev = paste ? snapshotClipboard() : null
       clipboard.writeText(toPaste)
-
-      // Briefly let the window lose focus, then simulate paste (but keep the
-      // pill of a recording the user already started meanwhile)
-      if (!isRecording) overlayWindow?.hide()
-      await new Promise(r => setTimeout(r, 80))
+      if (!session.failed) outcome = 'copied'
+      // A simulated shortcut may silently do nothing without Accessibility.
+      // Keep the text available for manual paste in that case.
+      if (!paste) return
+      await new Promise(r => setTimeout(r, 60))
+      if (clipboard.readText() !== toPaste) { outcome = 'failed'; return }
 
       const { keyboard, Key } = require('@nut-tree-fork/nut-js')
-      const isMac = process.platform === 'darwin'
       if (isMac) {
         await keyboard.pressKey(Key.LeftSuper, Key.V)
         await keyboard.releaseKey(Key.LeftSuper, Key.V)
@@ -1337,6 +1425,7 @@ async function finalizeDictation(id, session) {
         await keyboard.releaseKey(Key.LeftControl, Key.V)
       }
 
+      outcome = 'pasted'
       // After pasting the summary, leave the full transcript on the clipboard as a
       // fallback; for a plain dictation, restore the user's previous clipboard.
       // Only if it still holds our text: if the user copied something new in
@@ -1354,10 +1443,10 @@ async function finalizeDictation(id, session) {
     logErr('Paste error:', errMsg(err))
   } finally {
     dictationCount--
-    sendDictationStatus(id, 'done')
-    // Don't hide if the user has already started the next recording (or a
-    // second dictation flow is still running).
-    setTimeout(() => { if (!isRecording && dictationCount === 0) overlayWindow?.hide() }, 700)
+    sendDictationStatus(id, 'done', outcome)
+    updateAppNapBlocker()
+    setTimeout(() => { if (!isRecording && dictationCount === 0 && !loadingCount) overlayWindow?.hide() },
+      outcome === 'pasted' ? 750 : 2100)
   }
 }
 
@@ -1408,6 +1497,7 @@ function restoreClipboard(snap) {
 // otherwise the state stays stuck (the next ⌥Space would only resync).
 ipcMain.on('recording-failed', (_e, { id, message }) => {
   logErr('Recording failed (renderer):', message)
+  if (e2eAudio) { app.exit(1); return }
   abandonLiveSessions(id)
   // A late failure of an older recording (e.g. its stop produced no audio)
   // while a newer one already runs must not reset the newer one's state.
@@ -1415,12 +1505,10 @@ ipcMain.on('recording-failed', (_e, { id, message }) => {
   isRecording = false
   setTrayRecording(false)
   overlayWindow?.hide()
-  if (!settingsWindow || settingsWindow.isDestroyed()) {
-    dialog.showErrorBox(
-      tr('dialog.mic.title'),
-      tr('dialog.mic.body', { error: message || tr('error.unknown'), hint: tr(`dialog.mic.hint.${process.platform}`) })
-    )
-  }
+  dialog.showErrorBox(
+    tr('dialog.mic.title'),
+    tr('dialog.mic.body', { error: message || tr('error.unknown'), hint: tr(`dialog.mic.hint.${process.platform}`) })
+  )
 })
 
 // ── Tray ──────────────────────────────────────────────────────────────────────
@@ -1431,16 +1519,17 @@ function updateTrayLabel(label) {
 }
 
 function buildTrayMenu() {
-  const currentModel = store.get('model', 'small')
+  const currentModel = selectedModel()
   const modelItems = MODELS.map((m) => /** @type {import('electron').MenuItemConstructorOptions} */ ({
     label: MODEL_LABELS[m] || m,
     type: 'radio',
     checked: m === currentModel,
-    click: () => loadModel(m),
+    click: () => { if (!dictationCount && !fileJobRunning && !loadingModels.size) loadModel(m); else buildTrayMenu() },
   }))
 
   const menu = Menu.buildFromTemplate([
-    { label: 'SHOWhisper', enabled: false },
+    { label: `SHOWhisper   ·   ${loadedModel || selectedModel()}`, enabled: false },
+    { label: tr(isRecording ? 'menu.stop' : 'menu.start') + '    ' + formatAccelerator(hotkeyFor('hotkeyDictate')), click: () => toggleRecording(false) },
     { type: 'separator' },
     { label: tr('menu.transcribeFile'), click: () => openResultWindow() },
     { label: tr('menu.history'), submenu: historyMenu() },
@@ -1459,8 +1548,7 @@ function buildTrayMenu() {
       },
     },
     { type: 'separator' },
-    { label: tr('menu.model'), enabled: false },
-    ...modelItems,
+    { label: tr('menu.model'), submenu: modelItems },
     { type: 'separator' },
     { label: tr('menu.onboarding'), click: openOnboarding },
     { label: tr('menu.diagnostics'), click: () => { exportDiagnostics().catch((err) => logErr('Diagnostics export failed:', errMsg(err))) } },
@@ -1485,6 +1573,7 @@ function setTrayRecording(recording) {
   const icon = nativeImage.createFromPath(path.join(__dirname, '..', '..', 'assets', `${name}.png`))
   if (!recording) icon.setTemplateImage(true)
   tray.setImage(icon)
+  buildTrayMenu()
 }
 
 // ── Hotkey (Toggle) ────────────────────────────────────────────────────────────
@@ -1569,8 +1658,9 @@ function toggleRecording(summarizeMode = false) {
   // globalShortcut can fire repeatedly while the combo is held (OS key auto-
   // repeat). Debounce so a brief hold doesn't rapidly flip start/stop.
   const now = Date.now()
-  if (now - lastToggleAt < 300) return
+  const repeat = now - lastToggleAt < 300
   lastToggleAt = now
+  if (repeat) return
 
   if (!isRecording) {
     // The overlay renderer does the recording. Until it has loaded and is
@@ -1600,8 +1690,8 @@ function toggleRecording(summarizeMode = false) {
     // (the load failed), transcription could never follow: retry the load
     // (with visible progress) instead of recording into the void.
     if (!loadedModel && loadingCount === 0) {
-      log('Recording refused: no model loaded - retrying model load')
-      loadModel(/** @type {string} */ (store.get('model', 'small')))
+      if (!store.get('onboarded', false)) openOnboarding()
+      else loadModel(selectedModel())
       return
     }
     // Main owns the dictation ids: mode and language are fixed per recording,
@@ -1613,6 +1703,9 @@ function toggleRecording(summarizeMode = false) {
       summarizeMode,
       language: transcriptionLanguage(),
       detectedLanguage: null,
+      prompt: recognitionPrompt(),
+      previewing: false,
+      failed: false,
       tail: Promise.resolve(),
       finalizing: false,
     })
@@ -1621,7 +1714,10 @@ function toggleRecording(summarizeMode = false) {
     updateAppNapBlocker()
     setTrayRecording(true)
     overlayWindow?.showInactive()
-    overlayWindow?.webContents.send('start-recording', id)
+    overlayWindow?.webContents.send('start-recording', {
+      testAudio: e2eAudio ? fs.readFileSync(e2eAudio) : undefined,
+      id, native: isNativeModel(loadedModel || selectedModel()), microphone: store.get('microphone', ''),
+    })
   } else {
     isRecording = false
     setTrayRecording(false)
@@ -1632,7 +1728,7 @@ function toggleRecording(summarizeMode = false) {
 function setupHotkey() {
   registerHotkeys()
   if (hotkeyStatus.hotkeyDictate) return
-  // The hotkey is the only way to start a dictation, so surface the conflict
+  // Surface a shortcut conflict
   // (non-blocking) and offer the settings, where another combo can be chosen.
   dialog.showMessageBox({
     type: 'warning',
@@ -1649,7 +1745,7 @@ function setupHotkey() {
 // this is non-fatal: without it, recording/transcription still work and the text
 // stays on the clipboard for a manual paste - just the auto-paste is skipped.
 function checkAccessibilityForPaste() {
-  if (process.platform !== 'darwin') return
+  if (process.platform !== 'darwin' || !store.get('autoPaste', true)) return
   const trusted = systemPreferences.isTrustedAccessibilityClient(false)
   log('Accessibility check (main process):', trusted)
   if (!trusted) {
@@ -1666,10 +1762,7 @@ function checkAccessibilityForPaste() {
 
 // ── App Lifecycle ─────────────────────────────────────────────────────────────
 
-// (The e2e run's fake microphone can't read its WAV from inside the sandboxed
-// out-of-process audio service - run that service in-process there.)
 const disabledFeatures = ['AutofillServerCommunication']
-if (e2eAudio) disabledFeatures.push('AudioServiceOutOfProcess')
 app.commandLine.appendSwitch('disable-features', disabledFeatures.join(','))
 // Wayland has no global key grabs; Electron routes globalShortcut through the
 // xdg-desktop-portal GlobalShortcuts API when this is on (no-op under X11).
@@ -1724,16 +1817,36 @@ function wavDurationSeconds(file) {
 const captureUiDir = process.argv.find((a) => a.startsWith('--capture-ui='))?.slice('--capture-ui='.length) || null
 
 async function captureUi(dir) {
+  process.on('uncaughtException', e => { console.error(e); process.exit(1) })
   fs.mkdirSync(dir, { recursive: true })
   openOnboarding()
   openSettings()
-  await new Promise((r) => setTimeout(r, 3000))
-  for (const [name, win] of /** @type {const} */ ([['onboarding', onboardingWindow], ['settings', settingsWindow]])) {
-    if (!win || win.isDestroyed()) continue
+  openResultWindow()
+  const capture = async (name, win) => {
     const img = await win.webContents.capturePage()
     fs.writeFileSync(path.join(dir, `${name}.png`), img.toPNG())
     log(`Captured ${name}.png`)
   }
+  for (const win of [settingsWindow, onboardingWindow, resultWindow]) {
+    win?.webContents.on('console-message', e => log('[ui]', /** @type {any} */ (e).message))
+  }
+  await new Promise(r => setTimeout(r, 1100))
+  await capture('onboarding', onboardingWindow)
+  await capture('settings', settingsWindow)
+  await capture('result', resultWindow)
+  await overlayWindow?.webContents.executeJavaScript(`
+    document.getElementById('pill').className = 'recording'
+    document.getElementById('rec-timer').textContent = '0:12'
+    document.getElementById('live-text').textContent = 'Guten Morgen, bitte verschiebe den Termin.'
+  `)
+  await new Promise(r => setTimeout(r, 180))
+  await capture('recording', overlayWindow)
+  for (const page of ['models', 'dictionary', 'general']) {
+    await settingsWindow?.webContents.executeJavaScript(`document.querySelector('[data-panel="${page}"]').click()`)
+    await new Promise(r => setTimeout(r, 180))
+    await capture(page, settingsWindow)
+  }
+  quitting = true
   app.exit(0)
 }
 
@@ -1744,8 +1857,10 @@ async function runE2E() {
   createOverlay()
   spawnWorker()
   if (process.env.SHOWHISPER_E2E_LANGUAGE) store.set('language', process.env.SHOWHISPER_E2E_LANGUAGE)
-  if (process.env.SHOWHISPER_E2E_GPU) store.set('gpu', process.env.SHOWHISPER_E2E_GPU !== '0')
-  sendToWorker({ type: 'config', gpu: gpuEnabled() })
+  if (process.env.SHOWHISPER_E2E_GPU) {
+    for (const key of ['gpu', 'metal']) store.set(key, process.env.SHOWHISPER_E2E_GPU !== '0')
+  }
+  sendToWorker({ type: 'config', gpu: gpuEnabled(), metal: metalEnabled() })
   const model = process.env.SHOWHISPER_E2E_MODEL || 'tiny'
   if (!(await loadModel(model))) { console.error('E2E FAIL: model load'); app.exit(1); return }
   while (!overlayReady) await new Promise((r) => setTimeout(r, 100))
@@ -1773,7 +1888,7 @@ app.whenReady().then(async () => {
   log(`SHOWhisper ${app.getVersion()} starting (isDev=${isDev}, ${process.platform} ${process.arch})`)
   log(`userData: ${app.getPath('userData')}`)
   log(`Log file: ${elog.transports.file.getFile()?.path}`)
-  cleanupPartialDownloads()
+  if (!captureUiDir) cleanupPartialDownloads()
 
   // Fresh install: language defaults from the OS locale, and the first-run
   // setup chooses (and downloads) the model. Installs from before the setup
@@ -1785,8 +1900,8 @@ app.whenReady().then(async () => {
   createTray()
   createOverlay()
   spawnWorker()
-  setupHotkey()
-  require('./updater').setupAutoUpdate({ log, logErr, tr, isDev, store })
+  if (!captureUiDir) setupHotkey()
+  if (!captureUiDir && checkUpdatesEnabled()) require('./updater').setupAutoUpdate({ log, logErr, tr, isDev, store })
   if (captureUiDir) { await captureUi(captureUiDir); return }
   if (firstRun) {
     openOnboarding()
@@ -1794,8 +1909,15 @@ app.whenReady().then(async () => {
   }
   checkAccessibilityForPaste()
 
-  let savedModel = /** @type {string} */ (store.get('model', 'small'))
-  if (!MODELS.includes(savedModel)) savedModel = 'small' // migration: large-v3 → large
+  const savedModel = selectedModel()
+  // Only upgrade v1 automatically when v3 is already available offline.
+  // Never override a subsequent explicit choice of the legacy model.
+  if (ENGINE_DIR && savedModel === 'large' && !store.has('modelSelectionVersion') && isModelCached('large-v3')) {
+    if (await loadModel('large-v3')) {
+      if (store.get('fileModel') === 'large') store.set('fileModel', 'large-v3')
+      return
+    }
+  }
   await loadModel(savedModel)
 })
 

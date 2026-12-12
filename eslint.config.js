@@ -8,11 +8,12 @@ const nodeGlobals = {
   console: 'readonly', Buffer: 'readonly', __dirname: 'readonly', __filename: 'readonly',
   setTimeout: 'readonly', clearTimeout: 'readonly', setInterval: 'readonly',
   clearInterval: 'readonly', fetch: 'readonly', URL: 'readonly', Float32Array: 'readonly',
-  setImmediate: 'readonly', AbortSignal: 'readonly',
+  setImmediate: 'readonly', AbortSignal: 'readonly', AbortController: 'readonly',
 }
 
 const browserGlobals = {
   window: 'readonly', document: 'readonly', navigator: 'readonly', console: 'readonly',
+  AudioWorkletNode: 'readonly', AudioWorkletProcessor: 'readonly', registerProcessor: 'readonly',
   AudioContext: 'readonly', OfflineAudioContext: 'readonly', AudioBuffer: 'readonly',
   Float32Array: 'readonly', performance: 'readonly',
   requestAnimationFrame: 'readonly', cancelAnimationFrame: 'readonly',
@@ -26,7 +27,7 @@ const commonRules = {
 }
 
 module.exports = [
-  { ignores: ['dist/**', 'node_modules/**', 'assets/**'] },
+  { ignores: ['build/**', 'dist/**', 'node_modules/**', 'assets/**'] },
   {
     files: ['src/main/**/*.js', 'src/preload/**/*.js', 'src/shared/**/*.js', 'test/**/*.js'],
     languageOptions: { ecmaVersion: 2022, sourceType: 'commonjs', globals: nodeGlobals },
