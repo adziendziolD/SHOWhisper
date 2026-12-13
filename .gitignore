@@ -25,3 +25,13 @@ Thumbs.db
 # Env / secrets
 .env
 .env.*
+*.certSigningRequest
+*.csr
+*.cer
+*.p8
+*.p12
+*.pfx
+*.pem
+*.key
+*.keychain
+*.keychain-db

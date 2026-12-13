@@ -24,7 +24,7 @@
 
 ## Install
 
-**→ [Download the latest release](https://github.com/adziendziolD/SHOWhisper/releases/latest)**, or use one of the one-liners below. All builds are free and open source; they just aren't signed with paid Apple/Microsoft certificates, so the OS asks for confirmation once (the Homebrew cask and install scripts handle that for you on macOS).
+**[Download the latest release](https://github.com/adziendziolD/SHOWhisper/releases/latest)** or use one of the installers below. SHOWhisper is free and open source.
 
 ### macOS (Apple Silicon, macOS 12+)
 
@@ -32,7 +32,7 @@
 |--------|-----|
 | **Homebrew** (recommended) | `brew tap adziendziolD/showhisper https://github.com/adziendziolD/SHOWhisper && brew install --cask showhisper` |
 | Install script | `curl -fsSL https://raw.githubusercontent.com/adziendziolD/SHOWhisper/main/scripts/install-mac.sh \| bash` |
-| Manual | Download `SHOWhisper-<version>-mac-arm64.dmg`, drag **SHOWhisper** into **Applications**, then follow the [Gatekeeper steps](#installing-the-app-manually-macos-dmg) below. |
+| Manual | Download `SHOWhisper-<version>-mac-arm64.dmg`, drag **SHOWhisper** into **Applications**, then follow the [first-launch instructions](#installing-the-app-manually-macos-dmg) below. |
 
 > Intel Macs are **not supported**: the ONNX runtime used for Whisper (`onnxruntime-node`) ships no Intel macOS build.
 
@@ -177,18 +177,11 @@ On first launch macOS will ask for these permissions:
 
 ## Installing the app manually (macOS `.dmg`)
 
-> Using Homebrew or the install script? Then you can skip this section — both remove the quarantine flag for you, so the app opens without any prompt.
+The release workflow verifies SCALARA’s Developer ID signature and Apple’s notarization tickets for both the app and the disk image. **Version 0.7.0 and earlier predate notarization.** macOS may warn when opening those versions. For the install script, the SHA-256 checksum of the 0.7.0 disk image is pinned.
 
-The `.dmg` is **ad-hoc signed but not notarized** (building a notarized release needs a paid Apple Developer account). It runs perfectly fine, but macOS Gatekeeper shows a warning on the very first launch that you have to click past **once**. This is expected — follow the steps below.
-
-1. **Download** `SHOWhisper-<version>-mac-arm64.dmg` (Apple Silicon — M1/M2/M3/M4 or newer).
-2. **Open the `.dmg`** and drag **SHOWhisper** into your **Applications** folder.
-3. **First launch — get past Gatekeeper.** Double-clicking will say *"SHOWhisper cannot be opened because Apple cannot check it for malicious software"* (or *"is damaged"* on Apple Silicon). Do **one** of these once:
-   - **Right-click** (or Control-click) the app in Applications → **Open** → **Open** in the dialog, **or**
-   - open it once normally, then go to **System Settings → Privacy & Security** and click **Open Anyway**, **or**
-   - run in Terminal: `xattr -cr /Applications/SHOWhisper.app` and open it normally.
-
-   After this one-time confirmation it launches like any other app.
+1. Download `SHOWhisper-<version>-mac-arm64.dmg` for Apple Silicon from [GitHub Releases](https://github.com/adziendziolD/SHOWhisper/releases).
+2. Open the disk image and drag **SHOWhisper** into **Applications**.
+3. Launch **SHOWhisper** from Applications. If macOS reports a damaged package or an unexpected developer, stop and check the download source.
 4. **Grant permissions** when prompted — **Microphone** (required) and, for auto-paste, **Accessibility** (see the table above).
 5. **Load a speech model** in setup. If you also use the AI action, its separate model downloads on first use (about 2.5 GB). Both are cached on the Mac.
 
@@ -240,7 +233,7 @@ Releases are built by GitHub Actions (`.github/workflows/build.yml`) when a `v*`
 
 ### Code signing & notarization (macOS)
 
-Local builds use an ad-hoc signature. The signing hook preserves `-` literally, even if a local development certificate contains a hyphen in its name. The default build is not notarized. To distribute a notarized build, configure a Developer ID signing identity, hardened runtime, entitlements and notarization credentials in your release environment.
+Local builds and ordinary manual runs use ad-hoc signing. A version tag requires a verified Developer ID signature, hardened runtime, Apple notarization and a successful launch from the final disk image. To test that entire path without publishing, run **Build** on `main` with **Sign and notarize the Mac build** enabled. See the [Mac signing guide](docs/mac-signing.md) for credentials and local verification.
 
 ## Development
 

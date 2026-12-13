@@ -4,9 +4,8 @@
 //   version in the background (from the latest*.yml files attached to the
 //   GitHub release) and offers "restart now / later". If the user picks later,
 //   the update is installed automatically on the next quit.
-// - macOS and Linux .deb: no silent self-update. macOS builds are ad-hoc signed,
-//   not notarized, so Squirrel.Mac refuses to apply updates; a .deb would need
-//   root to install. Instead we ask the GitHub API for the latest release and,
+// - macOS ships a DMG without a Squirrel update ZIP. A .deb needs root to
+//   install. We ask the GitHub API for the latest release and,
 //   if it's newer, point the user to the release page (or `brew upgrade`).
 //
 // A version the user dismissed with "Later" is remembered (via the optional

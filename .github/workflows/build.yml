@@ -9,6 +9,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      sign_macos:
+        description: "Sign and notarize the Mac build on main (no publication)"
+        type: boolean
+        default: false
 
 # One run per ref; a newer manual run supersedes an older one, but tag
 # (release) runs are never cancelled halfway through publishing.
@@ -24,9 +29,16 @@ jobs:
   # running when types, lint or tests are broken.
   check:
     runs-on: ubuntu-latest
+    outputs:
+      sign_mac: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.sign_macos == true }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Require main for manual signing
+        if: inputs.sign_macos == true && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Select main for a signed rehearsal."
+          exit 1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
           cache: npm
@@ -69,8 +81,8 @@ jobs:
             artifact: linux-x64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
           cache: npm
@@ -80,9 +92,7 @@ jobs:
       - name: Build installer
         run: ${{ matrix.build }}
         env:
-          # No signing certificate in CI: stop electron-builder from trying to
-          # sign with a keychain identity (would fail). Builds an unsigned
-          # (macOS: ad-hoc signed) app.
+          # Signing credentials are confined to the separate sign-mac job.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
       # Smoke test: launch the packaged (unpacked) app with --smoke-test, which
@@ -120,9 +130,9 @@ jobs:
           xvfb-run -a dist/linux-unpacked/showhisper --smoke-test 2>&1 | tee smoke.log
           grep -q "SMOKE OK" smoke.log
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ${{ matrix.artifact }}
+          name: ${{ matrix.artifact == 'macos-arm64' && needs.check.outputs.sign_mac == 'true' && 'macos-input' || matrix.artifact }}
           path: |
             dist/*.dmg
             dist/*.exe
@@ -132,9 +142,70 @@ jobs:
             dist/latest*.yml
           if-no-files-found: error
 
+  sign-mac:
+    needs: [check, build]
+    if: needs.check.outputs.sign_mac == 'true'
+    environment: macos-signing
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: macos-input
+          path: input
+      - name: Sign, notarize and staple the app and disk image
+        shell: bash
+        env:
+          MAC_CERTIFICATE_P12_BASE64: ${{ secrets.MAC_CERTIFICATE_P12_BASE64 }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: bash scripts/mac-release.sh sign
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: macos-notarized
+          path: signed/*.dmg
+          if-no-files-found: error
+          retention-days: 2
+
+  verify-mac:
+    needs: sign-mac
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: macos-notarized
+          path: signed
+      - name: Verify the final DMG, Gatekeeper, tickets and packaged app
+        timeout-minutes: 5
+        run: bash scripts/mac-release.sh verify
+      - name: Recompute blockmap and update metadata after stapling
+        run: |
+          npm ci --ignore-scripts
+          node scripts/mac-update-metadata.js
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: macos-arm64
+          path: signed/
+          if-no-files-found: error
+
   release:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, verify-mac]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -145,8 +216,9 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
+          pattern: '{macos-arm64,windows-x64,linux-x64}'
           path: artifacts
 
       - name: Publish release
@@ -154,6 +226,8 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
+          DMG="artifacts/macos-arm64/SHOWhisper-${VERSION}-mac-arm64.dmg"
+          test -s "$DMG" && test -s "$DMG.blockmap" && test -s artifacts/macos-arm64/latest-mac.yml || exit 1
           BASE="https://github.com/${GH_REPO}/releases/download/${TAG}"
           RAW="https://raw.githubusercontent.com/${GH_REPO}/main/scripts"
 
@@ -186,7 +260,7 @@ jobs:
           - Linux (AppImage): \`curl -fsSL ${RAW}/install-linux.sh | bash\`
           - Windows (PowerShell): \`irm ${RAW}/install-windows.ps1 | iex\`
 
-          > **macOS:** the app is ad-hoc signed but not notarized. Homebrew and the install script take care of Gatekeeper; with the plain .dmg, right-click the app → **Open** once (or run \`xattr -cr /Applications/SHOWhisper.app\`). Intel Macs are not supported.
+          > **macOS** — SCALARA signs the app and disk image with Developer ID. Both carry Apple notarization tickets. Apple Silicon is required.
           >
           > **Windows:** the installer isn't code-signed, so SmartScreen may warn — click **More info → Run anyway**.
 
@@ -203,7 +277,7 @@ jobs:
       # Bump Casks/showhisper.rb (version, sha256, url) on the default branch
       # so `brew upgrade --cask showhisper` picks up the new release.
       # Skipped for prerelease tags (v1.2.3-beta.1); no-op if unchanged.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: ${{ !contains(github.ref_name, '-') }}
         with:
           ref: ${{ github.event.repository.default_branch }}
