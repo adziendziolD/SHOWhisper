@@ -146,7 +146,8 @@ jobs:
     if: needs.check.outputs.sign_mac == 'true'
     environment: macos-signing
     runs-on: macos-15
-    timeout-minutes: 55
+    # Allow two independent Apple reviews plus packaging and stapling.
+    timeout-minutes: 195
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

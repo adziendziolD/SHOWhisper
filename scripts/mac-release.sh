@@ -90,7 +90,8 @@ else
   done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"$//')
   password="$(openssl rand -hex 32)"
   security create-keychain -p "$password" "$kc"
-  security set-keychain-settings -lut 3600 "$kc"
+  # Keep the temporary identity available while Apple reviews the app and DMG.
+  security set-keychain-settings -lut 12000 "$kc"
   security unlock-keychain -p "$password" "$kc"
   (umask 077; printf '%s' "$MAC_CERTIFICATE_P12_BASE64" | /usr/bin/base64 -D > "$tmp/signing.p12")
   security import "$tmp/signing.p12" -k "$kc" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign >/dev/null
@@ -104,9 +105,10 @@ else
 fi
 
 notarize() {
-  local result="$tmp/submission.json"
+  local result="$tmp/submission.json" limit=90m
+  if [ "$mode" = local ]; then limit=24h; fi
   xcrun notarytool submit "$1" --keychain-profile showhisper-notary --keychain "$kc" \
-    --wait --timeout 20m --output-format json > "$result"
+    --wait --timeout "$limit" --output-format json > "$result"
   if [ "$(plutil -extract status raw "$result")" != Accepted ]; then
     echo "Apple rejected submission $(plutil -extract id raw "$result"). Check the notarytool log." >&2
     exit 1
