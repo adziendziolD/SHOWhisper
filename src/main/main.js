@@ -1782,7 +1782,8 @@ if (!gotInstanceLock) {
 // (nut-js) and in the worker (onnxruntime, transformers, ffmpeg, llama.cpp).
 // No model download, no windows, no user data touched. Exit code tells CI.
 async function runSmokeTest() {
-  const timer = setTimeout(() => { console.error('SMOKE FAIL: timeout'); app.exit(1) }, 60_000)
+  // Leave time for a cold native engine launch within the three-minute CI step.
+  const timer = setTimeout(() => { console.error('SMOKE FAIL: timeout'); app.exit(1) }, 150_000)
   try {
     require('@nut-tree-fork/nut-js')
     spawnWorker()

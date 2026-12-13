@@ -11,7 +11,11 @@ function enginePaths(dir) {
 
 function smokeEngine(dir) {
   const { bin, vad } = enginePaths(dir)
-  return JSON.parse(execFileSync(bin, ['--smoke', vad], { encoding: 'utf8', timeout: 20000 })).version
+  // Cold launches on hosted Apple Silicon runners can exceed 20 seconds.
+  // Keep the native check bounded inside the packaged app's overall deadline.
+  const { version } = JSON.parse(execFileSync(bin, ['--smoke', vad], { encoding: 'utf8', timeout: 90_000 }))
+  if (typeof version !== 'string' || !version) throw new Error('Missing native Whisper version')
+  return version
 }
 
 class NativeWhisper {

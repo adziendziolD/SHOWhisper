@@ -762,8 +762,10 @@ async function handleSmoke({ id }) {
     // never try to compile llama.cpp on the user's machine.
     const { getLlama } = await import('node-llama-cpp')
     const l = await getLlama({ build: 'never' })
+    const started = Date.now()
     const native = cfg.engineDir ? smokeEngine(cfg.engineDir) : undefined
-    ok(id, { backends, ffmpeg: ffVersion, llamaGpu: l.gpu, native })
+    const nativeMs = cfg.engineDir ? Date.now() - started : undefined
+    ok(id, { backends, ffmpeg: ffVersion, llamaGpu: l.gpu, native, nativeMs })
   } catch (err) {
     fail(id, err)
   }
