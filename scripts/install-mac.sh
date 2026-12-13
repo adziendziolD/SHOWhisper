@@ -119,4 +119,5 @@ echo "  • Choose a Whisper model on first launch. Dictation then runs offline.
 echo
 
 info "Opening ${APP_NAME}…"
-open "$TARGET" || echo "Open ${TARGET} manually to start it."
+# Embedded terminals can inherit Node mode from their Electron host.
+env -u ELECTRON_RUN_AS_NODE open "$TARGET" || echo "Open ${TARGET} manually to start it."
