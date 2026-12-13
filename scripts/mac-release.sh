@@ -106,8 +106,9 @@ notarize() {
 }
 
 node scripts/mac-signing.js sign "$app" "$kc"
-ditto -c -k --sequesterRsrc --keepParent "$app" "$tmp/app.zip"
-notarize "$tmp/app.zip" "$app"
+archive="$tmp/${file%.dmg}.zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+notarize "$archive" "$app"
 hdiutil create -quiet -fs HFS+ -format UDZO -volname "SHOWhisper $version-arm64" -srcfolder "$tmp/image" "$dmg"
 node scripts/mac-signing.js sign "$dmg" "$kc"
 notarize "$dmg" "$dmg"

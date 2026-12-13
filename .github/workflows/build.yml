@@ -15,10 +15,9 @@ on:
         type: boolean
         default: false
 
-# One run per ref; a newer manual run supersedes an older one, but tag
-# (release) runs are never cancelled halfway through publishing.
+# A regular test build must not cancel an in-flight notarization.
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}${{ inputs.sign_macos && '-signed' || '' }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:

@@ -148,59 +148,12 @@ npm start
 npm run build
 ```
 
-`electron-builder.yml` konfiguriert:
-- Mac: `.dmg`, arm64 + x64 (Universal Binary)
-- Windows: `.exe` NSIS Installer
-- Kein Auto-Update in v1
-
 ### DMG bauen und ausliefern (macOS)
 
-1. **Build starten:**
-   ```bash
-   npm run build
-   ```
-   Ergebnis landet in `dist/` (z.B. `dist/SHOWhisper-0.1.0-arm64.dmg` und `-x64.dmg`).
-   Dauert beim ersten Mal etwas länger (Electron-Binaries werden pro Architektur geladen).
-
-2. **Native Module prüfen:** SHOWhisper hat mehrere native Abhängigkeiten
-   (`onnxruntime-node`, `@nut-tree-fork/nut-js`). Diese
-   werden bereits über den `asarUnpack`-Eintrag in `electron-builder.yml` aus
-   dem asar-Archiv ausgepackt. Trotzdem nach dem Build die gepackte App
-   **einmal wirklich starten** (`open dist/mac-arm64/SHOWhisper.app` bzw. aus
-   dem gemounteten DMG) und den kompletten Flow durchklicken (Hotkey, Modell
-   laden, Diktat, Einfügen) - nicht nur `npm run build` als Erfolg werten.
-
-3. **Code-Signing / Gatekeeper (wichtig für „ausliefern" an andere):**
-   - **Unsigniert bauen** (aktueller Default) → funktioniert lokal ohne
-     Warnung. Auf einem anderen Mac zeigt Gatekeeper „App ist beschädigt"
-     oder „kann nicht geöffnet werden, da der Entwickler nicht verifiziert
-     werden kann". Empfänger müssen dann manuell im Finder Rechtsklick →
-     Öffnen (oder `xattr -cr SHOWhisper.app` im Terminal) machen, um die
-     Quarantäne-Warnung zu umgehen. Für einen kleinen, technisch versierten
-     Empfängerkreis ok. Setzt ein *Developer ID Application*-Zertifikat
-     voraus, das nicht Teil des Repos ist.
-   - **Für "normales" Ausliefern** (Empfänger sollen einfach doppelklicken
-     können) braucht es eine **Apple Developer Program Mitgliedschaft**
-     (99 $/Jahr) und ein **Developer ID Application**-Zertifikat daraus.
-     Dann in `electron-builder.yml` ergänzen:
-     ```yaml
-     mac:
-       hardenedRuntime: true
-       notarize: true   # electron-builder nutzt automatisch notarytool,
-                         # braucht APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD /
-                         # APPLE_TEAM_ID als Umgebungsvariablen
-     ```
-     und den Build mit gesetzten `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`,
-     `APPLE_TEAM_ID` env-Variablen laufen lassen - electron-builder signiert
-     und notarisiert dann automatisch während `npm run build`.
-
-4. **App-Icon:** Ist konfiguriert - `assets/icon.icns` (macOS) und
-   `assets/icon.ico` (Windows) sind in `electron-builder.yml` eingetragen.
-   Zum Ändern die Quelle `assets/icon.png` (1024×1024) ersetzen und die
-   `.icns`/`.ico` neu generieren.
-
-5. **Versionsnummer:** `package.json` steht auf `0.1.0` - vor dem
-   Ausliefern ggf. hochzählen, landet im DMG-Dateinamen.
+1. `npm run build -- --mac --arm64 --publish never` baut ein lokales DMG für Apple Silicon mit Ad-hoc-Signatur.
+2. Prüfe das Paket mit `dist/mac-arm64/SHOWhisper.app/Contents/MacOS/SHOWhisper --smoke-test` und teste Hotkey, Diktat und Einfügen.
+3. Für einen signierten Testlauf wähle in GitHub Actions **Build → Run workflow → main** und aktiviere die Mac-Signierung. Die [Anleitung zur Signierung](docs/mac-signing.md) beschreibt den Ablauf und die Prüfung auf dem eigenen Mac.
+4. Bei einem zur Version in `package.json` passenden Versions-Tag prüft GitHub vor der Veröffentlichung die SCALARA-Signaturen und Apples Notarisierung für App und DMG. Die Installationsdatei heißt `SHOWhisper-<Version>-mac-arm64.dmg`.
 
 ---
 
