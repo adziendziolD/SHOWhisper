@@ -27,8 +27,12 @@ dmg="$output/$file"
 tmp="$(mktemp -d)"
 mnt="$tmp/mnt"
 temporary_keychain="$tmp/signing.keychain-db"
+original_keychains=()
 mounted=0
 cleanup() {
+  if [ "${#original_keychains[@]}" -gt 0 ]; then
+    security list-keychains -d user -s "${original_keychains[@]}" || true
+  fi
   if [ -f "$temporary_keychain" ]; then security delete-keychain "$temporary_keychain" || true; fi
   if [ "$mounted" = 1 ]; then hdiutil detach -quiet "$mnt" || return 1; fi
   rm -rf "$tmp"
@@ -79,6 +83,11 @@ if [ "$mode" = local ]; then
   kc="$HOME/Library/Keychains/login.keychain-db"
 else
   kc="$temporary_keychain"
+  # codesign resolves the identity through the search list, even when passed
+  # --keychain. Keep the runner's existing keychains for certificate trust.
+  while IFS= read -r item; do
+    original_keychains+=("$item")
+  done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"$//')
   password="$(openssl rand -hex 32)"
   security create-keychain -p "$password" "$kc"
   security set-keychain-settings -lut 3600 "$kc"
@@ -87,6 +96,7 @@ else
   security import "$tmp/signing.p12" -k "$kc" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign >/dev/null
   rm "$tmp/signing.p12"
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$kc" >/dev/null
+  security list-keychains -d user -s "$kc" ${original_keychains[@]+"${original_keychains[@]}"}
   unset password MAC_CERTIFICATE_P12_BASE64 MAC_CERTIFICATE_PASSWORD
   xcrun notarytool store-credentials showhisper-notary --keychain "$kc" --team-id 469A69PUN7 \
     --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" >/dev/null
